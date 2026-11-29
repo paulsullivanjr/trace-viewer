@@ -12,6 +12,8 @@ defmodule TraceViewer.Traces.Event do
     field :call_id, :string
     field :content, :string
     field :is_error, :boolean, default: false
+    # A message you typed that looks like a correction (review_sessions.py's word list).
+    field :is_correction, :boolean, default: false
     field :tokens, :integer
     field :timestamp, :utc_datetime
 
@@ -22,7 +24,17 @@ defmodule TraceViewer.Traces.Event do
   @doc "`trace_id` and `parent_event_id` are set by the caller, never cast."
   def changeset(event, attrs) do
     event
-    |> cast(attrs, [:seq, :kind, :name, :call_id, :content, :is_error, :tokens, :timestamp])
+    |> cast(attrs, [
+      :seq,
+      :kind,
+      :name,
+      :call_id,
+      :content,
+      :is_error,
+      :is_correction,
+      :tokens,
+      :timestamp
+    ])
     |> validate_required([:seq, :kind])
   end
 end

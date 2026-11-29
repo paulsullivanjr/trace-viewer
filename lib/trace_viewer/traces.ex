@@ -15,6 +15,18 @@ defmodule TraceViewer.Traces do
     %Source{} |> Source.changeset(attrs) |> Repo.insert()
   end
 
+  @doc "The source with this kind and root path, created if it doesn't exist yet."
+  def get_or_create_source(%{kind: kind, root_path: root_path} = attrs) do
+    case Repo.get_by(Source, kind: kind, root_path: root_path) do
+      nil -> create_source(attrs)
+      source -> {:ok, source}
+    end
+  end
+
+  def mark_imported(%Source{} = source) do
+    source |> Source.changeset(%{last_imported_at: DateTime.utc_now(:second)}) |> Repo.update()
+  end
+
   ## Traces
 
   def get_trace!(id), do: Repo.get!(Trace, id)
@@ -31,6 +43,19 @@ defmodule TraceViewer.Traces do
       conflict_target: [:source_id, :external_id],
       returning: true
     )
+  end
+
+  @doc """
+  Saves an imported trace and all its events in one transaction, so a failed
+  import leaves the previous version untouched. Returns the reloaded trace.
+  """
+  def save_trace(%Source{} = source, attrs, events_attrs) do
+    Repo.transact(fn ->
+      with {:ok, trace} <- upsert_trace(source, attrs),
+           {:ok, _count} <- replace_events(trace, events_attrs) do
+        {:ok, get_trace!(trace.id)}
+      end
+    end)
   end
 
   ## Events

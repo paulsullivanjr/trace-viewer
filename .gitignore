@@ -35,3 +35,7 @@ trace_viewer-*.tar
 npm-debug.log
 /assets/node_modules/
 
+
+# The global gitignore ignores tasks/ (for tasks/todo.md); keep Mix tasks tracked.
+!lib/mix/tasks/
+!test/mix/tasks/
