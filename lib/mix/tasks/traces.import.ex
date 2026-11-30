@@ -16,11 +16,9 @@ defmodule Mix.Tasks.Traces.Import do
   """
   use Mix.Task
 
-  alias TraceViewer.Traces
+  alias TraceViewer.{Imports, Traces}
 
-  @importers %{
-    "claude_code" => {TraceViewer.Importers.ClaudeCode, :claude_code, "Claude Code"}
-  }
+  @sources %{"claude_code" => {:claude_code, "Claude Code"}}
 
   @impl Mix.Task
   def run(args) do
@@ -31,40 +29,24 @@ defmodule Mix.Tasks.Traces.Import do
 
     source_name = opts[:source] || "claude_code"
 
-    {importer, kind, name} =
-      Map.get(@importers, source_name) ||
+    {kind, name} =
+      Map.get(@sources, source_name) ||
         Mix.raise("Unknown source #{inspect(source_name)}. Supported: claude_code")
 
     root = Path.expand(opts[:root] || "~/.claude/projects")
     Mix.Task.run("app.start")
 
     {:ok, source} = Traces.get_or_create_source(%{kind: kind, name: name, root_path: root})
-
-    results =
-      for item <- importer.discover(root: root, project: opts[:project]) do
-        {item, import_one(importer, source, item)}
-      end
-
-    {:ok, _source} = Traces.mark_imported(source)
-
-    count = fn tag -> Enum.count(results, &(elem(elem(&1, 1), 0) == tag)) end
+    result = Imports.run(source, project: opts[:project])
 
     Mix.shell().info(
-      "Imported #{count.(:ok)}, skipped #{count.(:skip)}, failed #{count.(:error)} from #{root}"
+      "Imported #{result.new + result.changed + result.unchanged} " <>
+        "(#{result.new} new, #{result.changed} changed, #{result.unchanged} unchanged), " <>
+        "skipped #{result.skipped}, failed #{result.failed} from #{root}"
     )
 
-    for {item, {:error, reason}} <- results do
-      Mix.shell().error("  #{item.path}: #{reason}")
+    for {path, message} <- result.failures do
+      Mix.shell().error("  #{path}: #{message}")
     end
-  end
-
-  # One bad session (unreadable file, unexpected data) shouldn't stop the whole import.
-  defp import_one(importer, source, item) do
-    case importer.import(source, item) do
-      {:error, %Ecto.Changeset{} = changeset} -> {:error, inspect(changeset.errors)}
-      result -> result
-    end
-  rescue
-    e -> {:error, Exception.message(e)}
   end
 end

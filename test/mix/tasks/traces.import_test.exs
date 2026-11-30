@@ -13,7 +13,9 @@ defmodule Mix.Tasks.Traces.ImportTest do
 
   test "imports every session under the root, and re-running changes nothing" do
     Mix.Tasks.Traces.Import.run(["--source", "claude_code", "--root", @root])
-    assert_received {:mix_shell, :info, ["Imported 7, skipped 0, failed 0" <> _]}
+
+    assert_received {:mix_shell, :info,
+                     ["Imported 7 (7 new, 0 changed, 0 unchanged), skipped 0, failed 0" <> _]}
 
     [source] = Traces.list_sources()
     assert source.kind == :claude_code
@@ -22,13 +24,14 @@ defmodule Mix.Tasks.Traces.ImportTest do
     assert Repo.aggregate(Traces.Trace, :count) == 7
 
     Mix.Tasks.Traces.Import.run(["--root", @root])
+    assert_received {:mix_shell, :info, ["Imported 7 (0 new, 0 changed, 7 unchanged)" <> _]}
     assert length(Traces.list_sources()) == 1
     assert Repo.aggregate(Traces.Trace, :count) == 7
   end
 
   test "--project limits the import" do
     Mix.Tasks.Traces.Import.run(["--root", @root, "--project", "shop"])
-    assert_received {:mix_shell, :info, ["Imported 4, skipped 0, failed 0" <> _]}
+    assert_received {:mix_shell, :info, ["Imported 4 (4 new" <> _]}
   end
 
   test "a session that fails is reported and the others still import" do
@@ -47,7 +50,9 @@ defmodule Mix.Tasks.Traces.ImportTest do
 
     Mix.Tasks.Traces.Import.run(["--root", dir])
 
-    assert_received {:mix_shell, :info, ["Imported 1, skipped 0, failed 1" <> _]}
+    assert_received {:mix_shell, :info,
+                     ["Imported 1 (1 new, 0 changed, 0 unchanged), skipped 0, failed 1" <> _]}
+
     assert_received {:mix_shell, :error, ["  " <> message]}
     assert message =~ "bad.jsonl"
   end

@@ -12,8 +12,9 @@ defmodule TraceViewer.Application do
       TraceViewer.Repo,
       {DNSCluster, query: Application.get_env(:trace_viewer, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: TraceViewer.PubSub},
-      # Start a worker by calling: TraceViewer.Worker.start_link(arg)
-      # {TraceViewer.Worker, arg},
+      # Background imports, at most one per source (see TraceViewer.Imports)
+      {Registry, keys: :unique, name: TraceViewer.ImportRegistry},
+      {Task.Supervisor, name: TraceViewer.ImportSupervisor},
       # Start to serve requests, typically the last entry
       TraceViewerWeb.Endpoint
     ]

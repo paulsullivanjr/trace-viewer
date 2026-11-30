@@ -5,10 +5,13 @@ defmodule TraceViewerWeb.TracesLive do
 
   Select traces (checkboxes, "Select all" = every match) and add them to a queue.
   Hotkeys: j/k move, space select, q add to queue, / search, esc leave search / close.
+
+  "Import new sessions" re-imports the chosen source in the background
+  (`TraceViewer.Imports`) and reloads the list when it finishes.
   """
   use TraceViewerWeb, :live_view
 
-  alias TraceViewer.{Reviews, Stats, Traces}
+  alias TraceViewer.{Imports, Reviews, Stats, Traces}
   alias TraceViewer.Traces.Filters
 
   @sorts [
@@ -28,6 +31,8 @@ defmodule TraceViewerWeb.TracesLive do
 
   @impl true
   def mount(_params, _session, socket) do
+    if connected?(socket), do: Imports.subscribe()
+
     {:ok,
      socket
      |> assign(
@@ -58,7 +63,9 @@ defmodule TraceViewerWeb.TracesLive do
         form: to_form(form_params(filters), as: :filters),
         # A new filter means a new list: drop a selection you can no longer see.
         selected: MapSet.new(),
-        queue_panel: false
+        queue_panel: false,
+        # nil, :started, or the latest %{done: _, total: _} progress
+        importing: if(source && Imports.running?(source.id), do: :started)
       )
 
     {:noreply, if(source, do: load(socket), else: assign(socket, stats: nil, cursor: nil))}
@@ -187,6 +194,42 @@ defmodule TraceViewerWeb.TracesLive do
 
   def handle_event("filter", %{"filters" => changes}, socket) do
     {:noreply, patch(socket, Map.take(changes, ~w(project sort from to)))}
+  end
+
+  def handle_event("import_new", _params, %{assigns: %{source: source}} = socket)
+      when not is_nil(source) do
+    socket =
+      case Imports.start(source) do
+        :ok ->
+          socket
+
+        {:error, :already_running} ->
+          put_flash(socket, :info, "#{source.name} is already importing.")
+      end
+
+    {:noreply, assign(socket, importing: :started)}
+  end
+
+  @impl true
+  def handle_info({:import_progress, id, progress}, %{assigns: %{source: %{id: id}}} = socket),
+    do: {:noreply, assign(socket, importing: progress)}
+
+  def handle_info({:import_finished, id, result}, %{assigns: %{source: %{id: id}}} = socket) do
+    {:noreply,
+     socket
+     |> assign(importing: nil)
+     |> put_flash(:info, imported_message(result))
+     |> load()}
+  end
+
+  # Imports of other sources (or with no source picked) don't concern this page.
+  def handle_info({event, _id, _payload}, socket)
+      when event in [:import_progress, :import_finished],
+      do: {:noreply, socket}
+
+  defp imported_message(r) do
+    failed = if r.failed > 0, do: ", #{r.failed} failed (see Import)", else: ""
+    "Import finished: #{r.new} new, #{r.changed} changed, #{r.unchanged} unchanged#{failed}"
   end
 
   # Adds the selection in list order, so the queue reads like the list you picked from.
@@ -416,6 +459,27 @@ defmodule TraceViewerWeb.TracesLive do
                 <.icon name={source_icon(source.kind)} class="size-4" /> {source.name}
               </.link>
             </div>
+            <button
+              :if={@source}
+              type="button"
+              id="import-new-sessions"
+              phx-click="import_new"
+              disabled={@importing != nil}
+              class="mt-1.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-field border border-base-300 px-3 py-1.5 text-xs text-base-content/70 transition hover:border-base-content/30 hover:bg-base-200 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <.icon
+                name="hero-arrow-path"
+                class={["size-3.5", @importing && "motion-safe:animate-spin"]}
+              />
+              <%= case @importing do %>
+                <% nil -> %>
+                  Import new sessions
+                <% %{done: done, total: total} -> %>
+                  Importing… {done} / {total}
+                <% _ -> %>
+                  Importing…
+              <% end %>
+            </button>
           </div>
 
           <div :if={@source} class="space-y-5">
