@@ -39,3 +39,7 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# Reviewer name when the browser hasn't chosen one. Normally read from
+# `git config user.name`; fixed to nil in tests so they don't depend on the machine.
+config :trace_viewer, :default_reviewer, nil

@@ -27,7 +27,10 @@ defmodule TraceViewerWeb.Layouts do
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
-  attr :reviewer, :string, default: nil, doc: "who is reviewing (nil until set)"
+  attr :reviewer, :string,
+    default: nil,
+    doc: "who is reviewing (nil only if no name could be found)"
+
   attr :return_to, :string, default: "/traces", doc: "where to come back to after changing name"
   attr :active, :atom, default: nil, doc: "the current section, highlighted in the top bar"
 
@@ -61,19 +64,20 @@ defmodule TraceViewerWeb.Layouts do
           </li>
         </ul>
         <div class="ml-auto flex items-center gap-4 text-sm">
-          <span :if={@reviewer} id="reviewer-name" class="text-neutral-content/70">
-            Reviewing as <span class="font-medium text-neutral-content">{@reviewer}</span>
-            ·
-            <.link
-              href={~p"/reviewer?#{[return_to: @return_to]}"}
-              class="underline-offset-2 hover:underline"
-            >change</.link>
-          </span>
+          <.link
+            :if={@reviewer}
+            id="reviewer-name"
+            href={~p"/reviewer?#{[return_to: @return_to]}"}
+            title="Annotations are saved under this name. Click to change it."
+            class="flex items-center gap-1.5 text-neutral-content/60 transition-colors hover:text-neutral-content"
+          >
+            <.icon name="hero-user-circle" class="size-4" />{@reviewer}
+          </.link>
           <.link
             :if={!@reviewer}
             id="set-reviewer"
             href={~p"/reviewer?#{[return_to: @return_to]}"}
-            class="rounded-field bg-warning px-2 py-1 font-medium text-warning-content transition hover:brightness-110"
+            class="text-neutral-content/60 transition-colors hover:text-neutral-content"
           >
             Set your name
           </.link>
