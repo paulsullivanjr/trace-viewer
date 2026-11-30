@@ -8,7 +8,21 @@ defmodule TraceViewer.Traces do
 
   ## Sources
 
-  def list_sources, do: Repo.all(from s in Source, order_by: s.name)
+  @doc "Sources of the kinds enabled in config (`config :trace_viewer, :sources`)."
+  def list_sources do
+    kinds = Enum.filter(Keyword.keys(sources_config()), &enabled?/1)
+    Repo.all(from s in Source, where: s.kind in ^kinds, order_by: s.name)
+  end
+
+  @doc "Whether this source kind is enabled in config."
+  def enabled?(kind), do: get_in(sources_config(), [kind, :enabled]) == true
+
+  @doc "The root folder configured for an enabled kind, or nil."
+  def configured_root(kind) do
+    if enabled?(kind), do: get_in(sources_config(), [kind, :root])
+  end
+
+  defp sources_config, do: Application.get_env(:trace_viewer, :sources, [])
 
   def get_source!(id), do: Repo.get!(Source, id)
 
@@ -132,6 +146,18 @@ defmodule TraceViewer.Traces do
     )
   end
 
+  @doc "The source's distinct eval-run conditions, for the Condition filter."
+  def list_conditions(source_id) do
+    Repo.all(
+      from t in Trace,
+        where: t.source_id == ^source_id,
+        where: not is_nil(fragment("?->>'condition'", t.metadata)),
+        distinct: true,
+        select: fragment("?->>'condition'", t.metadata)
+    )
+    |> Enum.sort()
+  end
+
   @doc """
   Traces matching the filters, left-joined to the reviewer's annotation (named bindings
   `:trace` and `:annotation`). Unlike the listing functions, the source is optional.
@@ -156,6 +182,7 @@ defmodule TraceViewer.Traces do
     |> filter_queue(filters.queue)
     |> filter_whose(filters.whose)
     |> filter_model(filters.model)
+    |> filter_condition(filters.condition)
     |> search(filters.q)
   end
 
@@ -167,6 +194,12 @@ defmodule TraceViewer.Traces do
 
   defp filter_model(query, nil), do: query
   defp filter_model(query, model), do: where(query, [t], t.model == ^model)
+
+  # Eval runs keep their condition (e.g. "with skill" / "without") in metadata.
+  defp filter_condition(query, nil), do: query
+
+  defp filter_condition(query, condition),
+    do: where(query, [t], fragment("?->>'condition'", t.metadata) == ^condition)
 
   # The reviewer's annotation has this failure mode; `:none` is bad with no mode yet.
   defp filter_mode(query, nil), do: query

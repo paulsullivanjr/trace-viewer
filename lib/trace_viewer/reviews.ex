@@ -172,7 +172,7 @@ defmodule TraceViewer.Reviews do
   end
 
   @doc "The \"whose problem\" choices for a source kind."
-  def whose_options(:harness), do: [:model, :harness, :task]
+  def whose_options(kind) when kind in [:harness, :eval_runs], do: [:model, :harness, :task]
   def whose_options(_kind), do: [:claude_work, :claude_review_missed, :not_claude]
 
   @doc "The next whose value for `w`: none, then each option in turn, then none again."

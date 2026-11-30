@@ -92,4 +92,12 @@ defmodule TraceViewer.Traces.FiltersTest do
     params = %{"source" => "1", "whose" => "not_claude", "model" => "opus"}
     assert params |> Filters.parse() |> Filters.to_params() == params
   end
+
+  test "condition, for comparing eval runs" do
+    assert %{condition: "with skill"} = Filters.parse(%{"condition" => " with skill "})
+    assert %{condition: nil} = Filters.parse(%{"condition" => ""})
+
+    params = %{"source" => "1", "condition" => "without"}
+    assert params |> Filters.parse() |> Filters.to_params() == params
+  end
 end

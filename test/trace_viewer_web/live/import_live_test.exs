@@ -19,12 +19,11 @@ defmodule TraceViewerWeb.ImportLiveTest do
     assert has_element?(view, "header a[href='/import']")
   end
 
-  test "with no sources, the Claude Code source is added for ~/.claude/projects", %{conn: conn} do
+  test "with no sources configured, no folder is assumed", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/import")
 
-    assert [source] = Traces.list_sources()
-    assert has_element?(view, "#source-#{source.id}-root", Path.expand("~/.claude/projects"))
-    assert has_element?(view, "#source-#{source.id}-last", "Never")
+    assert Traces.list_sources() == []
+    assert has_element?(view, "#no-sources")
   end
 
   test "each source shows its root folder, last import time and an Import now button", %{

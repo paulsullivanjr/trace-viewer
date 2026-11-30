@@ -222,6 +222,7 @@ defmodule TraceViewer.ReviewsTest do
              ]
 
       assert Reviews.whose_options(:harness) == [:model, :harness, :task]
+      assert Reviews.whose_options(:eval_runs) == [:model, :harness, :task]
     end
 
     test "next_whose/2 cycles none -> each option -> none" do

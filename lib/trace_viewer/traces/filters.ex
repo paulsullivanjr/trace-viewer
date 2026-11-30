@@ -17,7 +17,8 @@ defmodule TraceViewer.Traces.Filters do
             mode: nil,
             queue: nil,
             whose: nil,
-            model: nil
+            model: nil,
+            condition: nil
 
   @statuses %{
     "annotated" => :annotated,
@@ -67,7 +68,8 @@ defmodule TraceViewer.Traces.Filters do
       mode: if(params["mode"] == "none", do: :none, else: integer(params["mode"])),
       queue: integer(params["queue"]),
       whose: @whose[params["whose"]],
-      model: text(params["model"])
+      model: text(params["model"]),
+      condition: text(params["condition"])
     }
   end
 
@@ -86,7 +88,8 @@ defmodule TraceViewer.Traces.Filters do
       "mode" => f.mode && to_string(f.mode),
       "queue" => f.queue && to_string(f.queue),
       "whose" => f.whose && Atom.to_string(f.whose),
-      "model" => f.model
+      "model" => f.model,
+      "condition" => f.condition
     }
     |> Map.reject(fn {_k, v} -> is_nil(v) end)
   end

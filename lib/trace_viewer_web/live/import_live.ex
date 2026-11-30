@@ -12,7 +12,7 @@ defmodule TraceViewerWeb.ImportLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Imports.subscribe()
-    Imports.ensure_default_source()
+    Imports.ensure_configured_sources()
     sources = Traces.list_sources()
 
     # Imports started elsewhere (or before a reload) show as running; their counts
@@ -58,6 +58,16 @@ defmodule TraceViewerWeb.ImportLive do
         <p class="mb-4 text-sm text-base-content/60">
           Folders are only read. Re-importing updates traces in place and never touches
           annotations or queues.
+        </p>
+
+        <p
+          :if={@sources == []}
+          id="no-sources"
+          class="rounded-box border border-dashed border-base-300 px-4 py-6 text-center text-sm text-base-content/60"
+        >
+          No sources are enabled. Turn them on with their root folders in
+          <code class="font-mono">config/local.exs</code>
+          (see <code class="font-mono">docs/eval_run_format.md</code>).
         </p>
 
         <div class="space-y-3">

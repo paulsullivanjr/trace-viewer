@@ -62,4 +62,19 @@ defmodule Mix.Tasks.Traces.ImportTest do
       Mix.Tasks.Traces.Import.run(["--source", "nope", "--root", @root])
     end
   end
+
+  test "imports eval runs" do
+    Mix.Tasks.Traces.Import.run(["--source", "eval_runs", "--root", "test/fixtures/eval_runs"])
+
+    assert_received {:mix_shell, :info,
+                     ["Imported 4 (4 new, 0 changed, 0 unchanged), skipped 1, failed 0" <> _]}
+
+    assert [%{kind: :eval_runs, name: "Eval runs"}] = Traces.list_sources()
+  end
+
+  test "with no --root and no configured root, it asks for one" do
+    assert_raise Mix.Error, ~r/No root folder/, fn ->
+      Mix.Tasks.Traces.Import.run(["--source", "eval_runs"])
+    end
+  end
 end

@@ -70,6 +70,12 @@ config :phoenix, :json_library, Jason
 # else Manual (the page shows the prompt and you paste Claude's JSON answer back).
 # config :trace_viewer, :categoriser_backend, TraceViewer.Categoriser.Manual
 
+# Trace sources. Each kind is off until enabled, and has no default root folder.
+# Set your own in config/local.exs (git-ignored); see docs/eval_run_format.md.
+config :trace_viewer, :sources,
+  claude_code: [enabled: false, root: nil],
+  eval_runs: [enabled: false, root: nil]
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"

@@ -75,3 +75,6 @@ config :phoenix_live_view,
 
 # Disable swoosh api client as it is only required for production adapters.
 config :swoosh, :api_client, false
+
+# Your own sources and root folders (git-ignored); see docs/eval_run_format.md.
+if File.exists?(Path.expand("local.exs", __DIR__)), do: import_config("local.exs")

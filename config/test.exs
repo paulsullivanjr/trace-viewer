@@ -47,3 +47,8 @@ config :trace_viewer, :default_reviewer, nil
 # The categorise step calls a fake `claude` in tests, never the real one.
 config :trace_viewer, :claude_cmd, Path.expand("../test/support/bin/fake_claude", __DIR__)
 config :trace_viewer, :categoriser_backend, TraceViewer.Categoriser.ClaudeCli
+
+# Both kinds on, with no root, so tests add their own sources.
+config :trace_viewer, :sources,
+  claude_code: [enabled: true, root: nil],
+  eval_runs: [enabled: true, root: nil]

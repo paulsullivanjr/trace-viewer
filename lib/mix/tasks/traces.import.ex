@@ -4,13 +4,15 @@ defmodule Mix.Tasks.Traces.Import do
   @moduledoc """
   Imports traces from a folder. The folder is only read, never written.
 
-      mix traces.import --source claude_code --root ~/.claude/projects --project flag-service
+      mix traces.import --source claude_code --root path/to/projects --project flag-service
+      mix traces.import --source eval_runs
 
   Options:
 
-    * `--source` - kind of trace; only `claude_code` for now (default)
-    * `--root` - folder to read (default `~/.claude/projects`)
-    * `--project` - only project folders whose name contains this
+    * `--source` - kind of trace: `claude_code` (default) or `eval_runs`. It must be
+      enabled in config (`config :trace_viewer, :sources`).
+    * `--root` - folder to read (default: the source's configured root)
+    * `--project` - only project folders whose name contains this (Claude Code only)
 
   Re-running updates traces in place and never touches annotations or queues.
   """
@@ -18,7 +20,7 @@ defmodule Mix.Tasks.Traces.Import do
 
   alias TraceViewer.{Imports, Traces}
 
-  @sources %{"claude_code" => {:claude_code, "Claude Code"}}
+  @sources %{"claude_code" => :claude_code, "eval_runs" => :eval_runs}
 
   @impl Mix.Task
   def run(args) do
@@ -29,14 +31,28 @@ defmodule Mix.Tasks.Traces.Import do
 
     source_name = opts[:source] || "claude_code"
 
-    {kind, name} =
+    kind =
       Map.get(@sources, source_name) ||
-        Mix.raise("Unknown source #{inspect(source_name)}. Supported: claude_code")
+        Mix.raise("Unknown source #{inspect(source_name)}. Supported: claude_code, eval_runs")
 
-    root = Path.expand(opts[:root] || "~/.claude/projects")
     Mix.Task.run("app.start")
 
-    {:ok, source} = Traces.get_or_create_source(%{kind: kind, name: name, root_path: root})
+    if !Traces.enabled?(kind),
+      do: Mix.raise("Source #{source_name} is not enabled in config (:trace_viewer, :sources)")
+
+    root =
+      Path.expand(
+        opts[:root] || Traces.configured_root(kind) ||
+          Mix.raise("No root folder: pass --root or set one for #{source_name} in config")
+      )
+
+    {:ok, source} =
+      Traces.get_or_create_source(%{
+        kind: kind,
+        name: Imports.source_name(kind),
+        root_path: root
+      })
+
     result = Imports.run(source, project: opts[:project])
 
     Mix.shell().info(

@@ -123,6 +123,23 @@ defmodule TraceViewerWeb.TracesLiveTest do
       assert item_count(view) == 1
     end
 
+    test "condition comes from the filter form, shown only when runs have one", %{
+      conn: conn,
+      source: s
+    } do
+      {:ok, view, _html} = live(conn, traces_path(s))
+      refute has_element?(view, "#filter-form select[name='filters[condition]']")
+
+      make_trace(s, %{title: "with", metadata: %{"condition" => "with skill"}})
+      make_trace(s, %{title: "without", metadata: %{"condition" => "without"}})
+
+      {:ok, view, _html} = live(conn, traces_path(s))
+      view |> form("#filter-form", filters: %{condition: "without"}) |> render_change()
+
+      assert_patch(view, traces_path(s, %{"condition" => "without"}))
+      assert item_count(view) == 1
+    end
+
     test "date buttons", %{conn: conn, source: s} do
       make_trace(s, %{title: "recent"})
 

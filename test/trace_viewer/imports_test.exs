@@ -119,17 +119,4 @@ defmodule TraceViewer.ImportsTest do
       refute Imports.running?(source.id)
     end
   end
-
-  describe "ensure_default_source/0" do
-    test "creates the Claude Code source when there are none, and only then" do
-      Imports.ensure_default_source()
-      assert [source] = Traces.list_sources()
-      assert source.kind == :claude_code
-      assert source.root_path == Path.expand("~/.claude/projects")
-
-      source_fixture(%{root_path: "/tmp/other"})
-      Imports.ensure_default_source()
-      assert length(Traces.list_sources()) == 2
-    end
-  end
 end

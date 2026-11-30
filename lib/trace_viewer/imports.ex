@@ -22,13 +22,22 @@ defmodule TraceViewer.Imports do
 
   def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
 
-  @doc "Adds the Claude Code source for `~/.claude/projects` if there are no sources yet."
-  def ensure_default_source do
-    if Repo.aggregate(Source, :count) == 0 do
+  @names %{claude_code: "Claude Code", eval_runs: "Eval runs"}
+
+  @doc "A source kind's display name."
+  def source_name(kind), do: Map.get(@names, kind, kind |> to_string() |> String.capitalize())
+
+  @doc """
+  Adds a source for each kind enabled in config that has a root folder, unless one
+  with that kind and root exists already. No folder is assumed by default.
+  """
+  def ensure_configured_sources do
+    for {kind, _opts} <- Application.get_env(:trace_viewer, :sources, []),
+        root = Traces.configured_root(kind) do
       Traces.get_or_create_source(%{
-        kind: :claude_code,
-        name: "Claude Code",
-        root_path: Path.expand("~/.claude/projects")
+        kind: kind,
+        name: source_name(kind),
+        root_path: Path.expand(root)
       })
     end
 

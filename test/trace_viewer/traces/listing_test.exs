@@ -136,6 +136,18 @@ defmodule TraceViewer.Traces.ListingTest do
       assert titles(list(s, %{"whose" => "claude_work"}, reviewer: "ben")) == []
       assert titles(list(s, %{"model" => "sonnet"})) == ["theirs"]
     end
+
+    test "condition (from the run's metadata)", %{source: s} do
+      trace(s, %{title: "with", metadata: %{"condition" => "with skill"}, started_at: days_ago(1)})
+
+      trace(s, %{title: "without", metadata: %{"condition" => "without"}, started_at: days_ago(2)})
+
+      trace(s, %{title: "none", started_at: days_ago(3)})
+
+      assert titles(list(s, %{"condition" => "with skill"})) == ["with"]
+      assert titles(list(s, %{"condition" => "without"})) == ["without"]
+      assert Traces.list_conditions(s.id) == ["with skill", "without"]
+    end
   end
 
   describe "filter_query/3" do

@@ -3,7 +3,7 @@ defmodule TraceViewer.Traces.Source do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @kinds [:claude_code, :harness, :review_orchestrator, :parity]
+  @kinds [:claude_code, :eval_runs, :harness, :review_orchestrator, :parity]
 
   schema "sources" do
     field :kind, Ecto.Enum, values: @kinds

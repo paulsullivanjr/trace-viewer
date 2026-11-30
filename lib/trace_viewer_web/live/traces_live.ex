@@ -83,7 +83,8 @@ defmodule TraceViewerWeb.TracesLive do
       cursor: cursor,
       loaded: length(traces),
       stats: Traces.trace_stats(filters, reviewer),
-      projects: Traces.list_projects(source.id)
+      projects: Traces.list_projects(source.id),
+      conditions: Traces.list_conditions(source.id)
     )
     |> stream(:traces, traces, reset: true)
   end
@@ -200,7 +201,7 @@ defmodule TraceViewerWeb.TracesLive do
       do: {:noreply, patch(socket, %{key => nil})}
 
   def handle_event("filter", %{"filters" => changes}, socket) do
-    {:noreply, patch(socket, Map.take(changes, ~w(project sort from to)))}
+    {:noreply, patch(socket, Map.take(changes, ~w(project condition sort from to)))}
   end
 
   def handle_event("import_new", _params, %{assigns: %{source: source}} = socket)
@@ -304,6 +305,7 @@ defmodule TraceViewerWeb.TracesLive do
   defp form_params(filters) do
     %{
       "project" => filters.project || "",
+      "condition" => filters.condition || "",
       "sort" => Atom.to_string(filters.sort),
       "from" => filters.from && Date.to_iso8601(filters.from),
       "to" => filters.to && Date.to_iso8601(filters.to)
@@ -626,6 +628,14 @@ defmodule TraceViewerWeb.TracesLive do
                 label="Project"
                 prompt="All projects"
                 options={@projects}
+              />
+              <.input
+                :if={@conditions != []}
+                field={@form[:condition]}
+                type="select"
+                label="Condition"
+                prompt="All conditions"
+                options={@conditions}
               />
               <div :if={@filters.dates == :custom} class="grid grid-cols-2 gap-2">
                 <.input field={@form[:from]} type="date" label="From" />
