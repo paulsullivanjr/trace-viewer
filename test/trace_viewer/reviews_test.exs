@@ -186,4 +186,75 @@ defmodule TraceViewer.ReviewsTest do
       assert suggestion.accepted == nil
     end
   end
+
+  describe "annotating (step 6)" do
+    test "toggle_failure_mode/3 adds then removes a tag, creating the annotation" do
+      trace = trace_fixture()
+      {:ok, mode} = Reviews.create_failure_mode(%{name: "false success"})
+
+      assert {:ok, a} = Reviews.toggle_failure_mode(trace, "ana", mode.id)
+      assert Enum.map(a.failure_modes, & &1.id) == [mode.id]
+      assert a.verdict == nil
+
+      assert {:ok, a} = Reviews.toggle_failure_mode(trace, "ana", mode.id)
+      assert a.failure_modes == []
+      assert Reviews.get_annotation(trace.id, "ana").failure_modes == []
+    end
+
+    test "toggle_failure_mode/3 keeps the other tags and the verdict" do
+      trace = trace_fixture()
+      {:ok, m1} = Reviews.create_failure_mode(%{name: "one"})
+      {:ok, m2} = Reviews.create_failure_mode(%{name: "two"})
+      {:ok, _} = Reviews.save_annotation(trace, "ana", %{verdict: :bad})
+
+      {:ok, _} = Reviews.toggle_failure_mode(trace, "ana", m1.id)
+      {:ok, a} = Reviews.toggle_failure_mode(trace, "ana", m2.id)
+
+      assert a.verdict == :bad
+      assert a.failure_modes |> Enum.map(& &1.id) |> Enum.sort() == [m1.id, m2.id]
+    end
+
+    test "whose_options/1 depends on the source kind" do
+      assert Reviews.whose_options(:claude_code) == [
+               :claude_work,
+               :claude_review_missed,
+               :not_claude
+             ]
+
+      assert Reviews.whose_options(:harness) == [:model, :harness, :task]
+    end
+
+    test "next_whose/2 cycles none -> each option -> none" do
+      assert Reviews.next_whose(:claude_code, nil) == :claude_work
+      assert Reviews.next_whose(:claude_code, :claude_work) == :claude_review_missed
+      assert Reviews.next_whose(:claude_code, :not_claude) == nil
+      assert Reviews.next_whose(:harness, :task) == nil
+      # a value from the other kind's list starts the cycle again
+      assert Reviews.next_whose(:harness, :claude_work) == :model
+    end
+
+    test "neighbour/3 moves through the list and stops at the ends" do
+      traces = [%{id: 1}, %{id: 2}, %{id: 3}]
+      assert Reviews.neighbour(traces, 2, :next).id == 3
+      assert Reviews.neighbour(traces, 2, :prev).id == 1
+      assert Reviews.neighbour(traces, 3, :next) == nil
+      assert Reviews.neighbour(traces, 1, :prev) == nil
+      assert Reviews.neighbour(traces, 99, :next) == nil
+    end
+
+    test "next_unannotated/2 finds the next trace with no verdict, wrapping round" do
+      traces = [
+        %{id: 1, verdict: nil},
+        %{id: 2, verdict: :good},
+        %{id: 3, verdict: :skip},
+        %{id: 4, verdict: nil}
+      ]
+
+      assert Reviews.next_unannotated(traces, 1).id == 4
+      assert Reviews.next_unannotated(traces, 4).id == 1
+      assert Reviews.next_unannotated(traces, 2).id == 4
+      assert Reviews.next_unannotated([%{id: 1, verdict: nil}], 1) == nil
+      assert Reviews.next_unannotated([%{id: 1, verdict: :bad}], 1) == nil
+    end
+  end
 end

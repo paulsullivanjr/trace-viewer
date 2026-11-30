@@ -1,11 +1,13 @@
 defmodule TraceViewerWeb.QueueReviewLive do
   @moduledoc """
-  Queue review, read-only (step 5): the queue's traces on the left, the open trace
-  as a stack of collapsible cards in the middle, your annotation on the right.
+  Queue review: the queue's traces on the left, the open trace as a stack of
+  collapsible cards in the middle, your annotation on the right.
 
   Expanding, collapsing and showing system cards happen in the browser (`<details>`
-  and `JS` commands), so they never reset other cards. Rating, Back / Next and the
-  review hotkeys come in step 6.
+  and `JS` commands), so they never reset other cards. The annotation autosaves on
+  every change. Hotkeys live in the `.ReviewHotkeys` hook: keys that change data
+  arrive as a `"key"` event; the rest (note focus, error jumps, expand all, overlay)
+  stay in the browser.
   """
   use TraceViewerWeb, :live_view
 
@@ -24,7 +26,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
 
     {:ok,
      socket
-     |> assign(page_title: queue.name, queue: queue)
+     |> assign(page_title: queue.name, queue: queue, failure_modes: Reviews.list_failure_modes())
+     |> assign(new_mode_form: to_form(%{"name" => ""}))
      |> stream_configure(:nodes, dom_id: &"event-#{&1.event.id}")
      |> stream(:nodes, [])}
   end
@@ -37,16 +40,31 @@ defmodule TraceViewerWeb.QueueReviewLive do
 
     {:noreply,
      socket
-     |> assign(traces: traces, current: current)
+     |> assign(traces: traces, current: current, unannotated?: params["unannotated"] == "1")
+     |> assign_listed()
      |> open_trace(current)}
   end
 
+  # The left list. With "Unannotated only", the open trace stays even once rated.
+  defp assign_listed(%{assigns: %{traces: traces, current: current}} = socket) do
+    listed =
+      if socket.assigns.unannotated?,
+        do: Enum.filter(traces, &(is_nil(&1.verdict) or &1.id == current.id)),
+        else: traces
+
+    assign(socket, listed: listed)
+  end
+
   defp open_trace(socket, nil) do
-    assign(socket,
+    socket
+    |> assign_annotation(nil)
+    |> assign(
       card: [],
       system_count: 0,
       annotation: nil,
       first_problem: nil,
+      source_kind: nil,
+      saved?: false,
       shown: 0,
       more?: false
     )
@@ -55,7 +73,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
   defp open_trace(socket, current) do
     trace = Traces.get_trace!(current.id)
     events = Traces.list_events(trace)
-    importer = Importer.for_kind(Traces.get_source!(trace.source_id).kind)
+    kind = Traces.get_source!(trace.source_id).kind
+    importer = Importer.for_kind(kind)
     annotation = Reviews.get_annotation(trace.id, socket.assigns.reviewer)
 
     first_problem =
@@ -66,10 +85,12 @@ defmodule TraceViewerWeb.QueueReviewLive do
     |> assign(
       card: if(importer, do: importer.metadata_card(trace), else: []),
       system_count: Enum.count(events, &(&1.kind == :system)),
-      annotation: annotation,
       first_problem: first_problem,
+      source_kind: kind,
+      saved?: false,
       shown: 0
     )
+    |> assign_annotation(annotation)
     |> stream(:nodes, [], reset: true)
     |> next_batch(events)
   end
@@ -93,6 +114,129 @@ defmodule TraceViewerWeb.QueueReviewLive do
 
   def handle_event("load_more", _params, socket), do: {:noreply, socket}
 
+  def handle_event(_event, _params, %{assigns: %{current: nil}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("verdict", %{"verdict" => verdict}, socket),
+    do: {:noreply, save(socket, %{verdict: verdict})}
+
+  def handle_event("save", %{"annotation" => params}, socket),
+    do: {:noreply, save(socket, Map.take(params, ["whose", "note"]))}
+
+  def handle_event("toggle_mode", %{"id" => id}, socket),
+    do: {:noreply, toggle_mode(socket, String.to_integer(id))}
+
+  def handle_event("new_mode", %{"name" => name}, socket) do
+    case Reviews.create_failure_mode(%{name: String.trim(name)}) do
+      {:ok, mode} ->
+        {:noreply,
+         socket
+         |> assign(failure_modes: Reviews.list_failure_modes())
+         |> assign(new_mode_form: to_form(%{"name" => ""}))
+         |> toggle_mode(mode.id)}
+
+      {:error, _changeset} ->
+        {:noreply,
+         put_flash(socket, :error, "That failure mode already exists (or has no name).")}
+    end
+  end
+
+  def handle_event("key", %{"key" => key}, socket), do: {:noreply, key(socket, key)}
+
+  # Keys that change data or move between traces; the rest are handled in the browser.
+  defp key(socket, verdict) when verdict in ~w(g b s),
+    do: save(socket, %{verdict: Map.fetch!(%{"g" => :good, "b" => :bad, "s" => :skip}, verdict)})
+
+  defp key(socket, "w") do
+    whose = socket.assigns.annotation && socket.assigns.annotation.whose
+    save(socket, %{whose: Reviews.next_whose(socket.assigns.source_kind, whose)})
+  end
+
+  defp key(socket, "j"),
+    do: go(socket, Reviews.neighbour(socket.assigns.listed, socket.assigns.current.id, :next))
+
+  defp key(socket, "k"),
+    do: go(socket, Reviews.neighbour(socket.assigns.listed, socket.assigns.current.id, :prev))
+
+  defp key(socket, "u") do
+    case Reviews.next_unannotated(socket.assigns.traces, socket.assigns.current.id) do
+      nil -> put_flash(socket, :info, "Every trace in this queue is annotated.")
+      trace -> go(socket, trace)
+    end
+  end
+
+  defp key(socket, digit) when digit in ~w(1 2 3 4 5 6 7 8 9) do
+    case Enum.at(socket.assigns.failure_modes, String.to_integer(digit) - 1) do
+      nil -> socket
+      mode -> toggle_mode(socket, mode.id)
+    end
+  end
+
+  defp key(socket, _other), do: socket
+
+  defp go(socket, nil), do: socket
+
+  defp go(socket, trace),
+    do: push_patch(socket, to: review_path(socket.assigns, trace, socket.assigns.unannotated?))
+
+  defp review_path(%{queue: queue}, trace, unannotated?) do
+    query = [trace: trace && trace.id] ++ if(unannotated?, do: [unannotated: 1], else: [])
+    ~p"/queues/#{queue}?#{query}"
+  end
+
+  defp save(%{assigns: %{reviewer: nil}} = socket, _attrs), do: no_name(socket)
+
+  defp save(socket, attrs) do
+    %{current: current, reviewer: reviewer} = socket.assigns
+
+    case Reviews.save_annotation(current, reviewer, attrs) do
+      {:ok, _} -> saved(socket)
+      {:error, _} -> put_flash(socket, :error, "Couldn't save that.")
+    end
+  end
+
+  defp toggle_mode(%{assigns: %{reviewer: nil}} = socket, _id), do: no_name(socket)
+
+  defp toggle_mode(socket, mode_id) do
+    case Reviews.toggle_failure_mode(socket.assigns.current, socket.assigns.reviewer, mode_id) do
+      {:ok, _} -> saved(socket)
+      {:error, _} -> put_flash(socket, :error, "Couldn't save that.")
+    end
+  end
+
+  defp no_name(socket), do: put_flash(socket, :error, "Set your name first (top right).")
+
+  # Reloads the annotation and updates the open trace's status mark in the list.
+  defp saved(socket) do
+    %{current: current, reviewer: reviewer, traces: traces} = socket.assigns
+    annotation = Reviews.get_annotation(current.id, reviewer)
+
+    traces =
+      Enum.map(
+        traces,
+        &if(&1.id == current.id, do: %{&1 | verdict: annotation.verdict}, else: &1)
+      )
+
+    socket
+    |> assign(traces: traces, saved?: true)
+    |> assign_listed()
+    |> assign_annotation(annotation)
+  end
+
+  defp assign_annotation(socket, annotation) do
+    form =
+      to_form(
+        %{
+          "whose" => to_string(annotation && annotation.whose),
+          "note" => annotation && annotation.note
+        },
+        as: :annotation
+      )
+
+    tagged = if annotation, do: Enum.map(annotation.failure_modes, & &1.id), else: []
+    assign(socket, annotation: annotation, form: form, tagged: tagged)
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -102,7 +246,11 @@ defmodule TraceViewerWeb.QueueReviewLive do
       return_to={~p"/queues/#{@queue}?#{%{trace: @current && @current.id}}"}
       active={:queues}
     >
-      <div class="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)_18rem]">
+      <div
+        id="queue-review"
+        phx-hook=".ReviewHotkeys"
+        class="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)_18rem]"
+      >
         <aside class="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto">
           <div class="mb-3 flex items-center gap-2 px-1">
             <.link navigate={~p"/queues"} class="text-base-content/50 hover:text-base-content">
@@ -111,9 +259,22 @@ defmodule TraceViewerWeb.QueueReviewLive do
             <h1 id="queue-name" class="truncate font-semibold">{@queue.name}</h1>
             <span id="queue-count" class="badge badge-sm badge-neutral">{length(@traces)}</span>
           </div>
+          <.link
+            :if={@current}
+            id="unannotated-toggle"
+            patch={review_path(assigns, @current, !@unannotated?)}
+            role="switch"
+            aria-checked={to_string(@unannotated?)}
+            class="group mb-3 flex items-center gap-2 rounded-field px-2 py-1.5 text-sm text-base-content/70 transition hover:bg-base-200"
+          >
+            <span class="relative h-4 w-7 rounded-full bg-base-300 transition group-aria-checked:bg-primary">
+              <span class="absolute left-0.5 top-0.5 size-3 rounded-full bg-base-100 shadow transition group-aria-checked:translate-x-3"></span>
+            </span>
+            Unannotated only
+          </.link>
           <ul id="queue-traces" class="space-y-1">
             <li
-              :for={trace <- @traces}
+              :for={trace <- @listed}
               id={"queue-trace-#{trace.id}"}
               aria-current={if @current && trace.id == @current.id, do: "page"}
               class="rounded-field transition aria-[current]:bg-primary/10 aria-[current]:ring-1 aria-[current]:ring-primary/40"
@@ -147,9 +308,26 @@ defmodule TraceViewerWeb.QueueReviewLive do
               >
                 <.icon name="hero-eye" class="size-3.5" />
                 <span class="system-label-show">Show system messages</span>
-                <span class="system-label-hide">Hide system messages</span> ({@system_count})
+                <span class="system-label-hide">Hide system messages</span>
+                ({@system_count}) <kbd class="kbd kbd-xs">c</kbd>
               </button>
             </div>
+
+            <p
+              id="hotkey-hints"
+              class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/50"
+            >
+              <span><kbd class="kbd kbd-xs">e / E</kbd> errors</span>
+              <span><kbd class="kbd kbd-xs">o</kbd> expand all</span>
+              <span><kbd class="kbd kbd-xs">u</kbd> next unannotated</span>
+              <button
+                type="button"
+                phx-click={JS.toggle(to: "#hotkey-overlay", display: "flex")}
+                class="cursor-pointer transition hover:text-base-content"
+              >
+                <kbd class="kbd kbd-xs">?</kbd> all keys
+              </button>
+            </p>
 
             <details
               id="trace-details"
@@ -205,10 +383,84 @@ defmodule TraceViewerWeb.QueueReviewLive do
         </section>
 
         <aside :if={@current} class="lg:sticky lg:top-6 lg:self-start">
-          <.annotation annotation={@annotation} first_problem={@first_problem} />
+          <.annotation
+            annotation={@annotation}
+            first_problem={@first_problem}
+            failure_modes={@failure_modes}
+            tagged={@tagged}
+            form={@form}
+            new_mode_form={@new_mode_form}
+            whose_options={Reviews.whose_options(@source_kind)}
+            saved?={@saved?}
+            back={review_link(assigns, :prev)}
+            next={review_link(assigns, :next)}
+          />
         </aside>
       </div>
+
+      <.hotkey_overlay />
     </Layouts.app>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".ReviewHotkeys">
+      // Data-changing keys go to the server as "key"; the rest stay in the browser.
+      // Ignored while typing, except esc (which leaves the field).
+      const SERVER_KEYS = /^[gbswjku1-9]$/
+
+      export default {
+        mounted() {
+          this.errorIndex = -1
+          this.onKey = (e) => {
+            const t = e.target
+            const typing = t.matches("input, textarea, select") || t.isContentEditable
+            const overlay = document.getElementById("hotkey-overlay")
+
+            if (e.key === "Escape") {
+              if (typing) t.blur()
+              this.js().hide(overlay)
+              return
+            }
+            if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+
+            if (SERVER_KEYS.test(e.key)) {
+              this.errorIndex = -1
+              this.pushEvent("key", { key: e.key })
+            } else if (e.key === "n") {
+              document.getElementById("annotation_note")?.focus()
+            } else if (e.key === "e" || e.key === "E") {
+              this.jumpToError(e.key === "e" ? 1 : -1)
+            } else if (e.key === "c") {
+              document.getElementById("toggle-system")?.click()
+            } else if (e.key === "o") {
+              const all = [...document.querySelectorAll("#trace-view details")]
+              const open = all.some((d) => !d.open)
+              all.forEach((d) => (open ? this.js().setAttribute(d, "open", "") : this.js().removeAttribute(d, "open")))
+            } else if (e.key === "?") {
+              this.js().toggle(overlay, { display: "flex" })
+            } else {
+              return
+            }
+            e.preventDefault()
+          }
+          window.addEventListener("keydown", this.onKey)
+        },
+        destroyed() {
+          window.removeEventListener("keydown", this.onKey)
+        },
+        // Scrolls to the next / previous error card, opening any closed block around it.
+        jumpToError(step) {
+          const cards = [...document.querySelectorAll("#events [data-error]")]
+          if (cards.length === 0) return
+          this.errorIndex = (this.errorIndex + step + cards.length) % cards.length
+          const card = cards[this.errorIndex]
+          for (let d = card.parentElement.closest("details"); d; d = d.parentElement.closest("details")) {
+            d.open = true
+          }
+          card.scrollIntoView({ block: "center", behavior: "smooth" })
+          card.classList.add("ring-2", "ring-error")
+          setTimeout(() => card.classList.remove("ring-2", "ring-error"), 1200)
+        }
+      }
+    </script>
     """
   end
 
@@ -382,46 +634,230 @@ defmodule TraceViewerWeb.QueueReviewLive do
 
   ## Right column
 
+  defp review_link(assigns, direction) do
+    case Reviews.neighbour(assigns.listed, assigns.current.id, direction) do
+      nil -> nil
+      trace -> review_path(assigns, trace, assigns.unannotated?)
+    end
+  end
+
   attr :annotation, :any, required: true
   attr :first_problem, :any, required: true
+  attr :failure_modes, :list, required: true
+  attr :tagged, :list, required: true
+  attr :form, Phoenix.HTML.Form, required: true
+  attr :new_mode_form, Phoenix.HTML.Form, required: true
+  attr :whose_options, :list, required: true
+  attr :saved?, :boolean, required: true
+  attr :back, :string, required: true
+  attr :next, :string, required: true
 
   defp annotation(assigns) do
+    assigns = assign(assigns, :verdict, assigns.annotation && assigns.annotation.verdict)
+
     ~H"""
-    <div id="annotation" class="space-y-3 rounded-box border border-base-300 bg-base-100 p-4 text-sm">
-      <p class="font-medium">Your annotation</p>
-      <%= if @annotation && @annotation.verdict do %>
-        <p class="flex items-center gap-2">
-          <TracesLive.status_mark verdict={@annotation.verdict} />
-          {@annotation.verdict |> to_string() |> String.capitalize()}
-        </p>
-        <div :if={@annotation.failure_modes != []}>
-          <p class="mb-1 text-xs text-base-content/60">Failure modes</p>
-          <div class="flex flex-wrap gap-1">
-            <span :for={mode <- @annotation.failure_modes} class="badge badge-sm badge-outline">
-              {mode.name}
-            </span>
-          </div>
+    <div id="annotation" class="space-y-5 rounded-box border border-base-300 bg-base-100 p-4 text-sm">
+      <section>
+        <h3 class="mb-2 font-medium">Rate this trace</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <.verdict_button verdict={:good} current={@verdict} key="g" icon="hero-hand-thumb-up">
+            Good
+          </.verdict_button>
+          <.verdict_button verdict={:bad} current={@verdict} key="b" icon="hero-hand-thumb-down">
+            Bad
+          </.verdict_button>
         </div>
-        <div :if={@annotation.whose}>
-          <p class="text-xs text-base-content/60">Whose problem</p>
-          <p class="font-mono text-xs">{@annotation.whose}</p>
+        <button
+          type="button"
+          id="verdict-skip"
+          phx-click="verdict"
+          phx-value-verdict="skip"
+          aria-pressed={to_string(@verdict == :skip)}
+          class="mt-2 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-field py-1 text-xs text-base-content/60 transition hover:bg-base-200 aria-pressed:bg-base-200 aria-pressed:font-medium aria-pressed:text-base-content"
+        >
+          Skip <kbd class="kbd kbd-xs">s</kbd>
+        </button>
+      </section>
+
+      <section>
+        <h3 class="mb-2 font-medium">Failure modes</h3>
+        <div id="failure-modes" class="flex flex-wrap gap-1.5">
+          <button
+            :for={{mode, i} <- Enum.with_index(@failure_modes, 1)}
+            type="button"
+            id={"mode-#{mode.id}"}
+            phx-click="toggle_mode"
+            phx-value-id={mode.id}
+            aria-pressed={to_string(mode.id in @tagged)}
+            class="flex cursor-pointer items-center gap-1.5 rounded-full border border-base-300 py-0.5 pl-1 pr-2.5 text-xs transition hover:border-error/50 aria-pressed:border-error aria-pressed:bg-error/10 aria-pressed:text-error"
+          >
+            <kbd class={["kbd kbd-xs", i > 9 && "invisible"]}>{i}</kbd>
+            {mode.name}
+          </button>
         </div>
-        <div :if={@annotation.note}>
-          <p class="text-xs text-base-content/60">Note</p>
-          <p class="whitespace-pre-wrap">{@annotation.note}</p>
-        </div>
-        <div :if={@first_problem}>
-          <p class="text-xs text-base-content/60">First problem</p>
-          <a href={"#event-#{@first_problem.id}"} class="text-primary hover:underline">
-            step {@first_problem.seq + 1}
-          </a>
-        </div>
-      <% else %>
-        <p class="text-base-content/60">Not annotated yet.</p>
-      <% end %>
-      <p class="border-t border-base-300 pt-3 text-xs text-base-content/50">
-        Rating and notes arrive in the next step.
+        <.form for={@new_mode_form} id="new-mode-form" phx-submit="new_mode" class="mt-2">
+          <%!-- A new id per added mode swaps in an empty field: LiveView won't clear a focused one. --%>
+          <input
+            type="text"
+            name={@new_mode_form[:name].name}
+            id={"new-mode-name-#{length(@failure_modes)}"}
+            value={@new_mode_form[:name].value}
+            placeholder="+ new mode, then enter"
+            autocomplete="off"
+            class="w-full rounded-field border border-dashed border-base-300 bg-transparent px-2 py-1 text-xs placeholder:text-base-content/50 focus:border-solid focus:border-primary focus:outline-none"
+          />
+        </.form>
+      </section>
+
+      <.form for={@form} id="annotation-form" phx-change="save" phx-submit="save" class="space-y-1">
+        <.input
+          type="select"
+          field={@form[:whose]}
+          label="Whose problem  (w)"
+          prompt="Not set"
+          options={Enum.map(@whose_options, &{whose_label(&1), to_string(&1)})}
+        />
+        <.input
+          type="textarea"
+          field={@form[:note]}
+          label="Note  (n)"
+          rows="4"
+          phx-debounce="500"
+          placeholder="What went wrong, in your words"
+        />
+      </.form>
+
+      <div :if={@first_problem}>
+        <p class="text-xs text-base-content/60">First problem</p>
+        <a href={"#event-#{@first_problem.id}"} class="text-primary hover:underline">
+          step {@first_problem.seq + 1}
+        </a>
+      </div>
+
+      <p id="saved" class="flex items-center gap-1 text-xs text-base-content/50">
+        <%= if @saved? do %>
+          <.icon name="hero-check" class="size-3.5 text-success" /> Saved
+        <% else %>
+          Changes save automatically
+        <% end %>
       </p>
+
+      <nav class="grid grid-cols-2 gap-2 border-t border-base-300 pt-4">
+        <.step_link id="back" to={@back} key="k">
+          <.icon name="hero-chevron-left" class="size-4" /> Back
+        </.step_link>
+        <.step_link id="next" to={@next} key="j">
+          Next <.icon name="hero-chevron-right" class="size-4" />
+        </.step_link>
+      </nav>
+      <button
+        type="button"
+        phx-click={JS.toggle(to: "#hotkey-overlay", display: "flex")}
+        class="w-full cursor-pointer text-center text-xs text-base-content/50 hover:text-base-content"
+      >
+        Hotkeys <kbd class="kbd kbd-xs">?</kbd>
+      </button>
+    </div>
+    """
+  end
+
+  attr :verdict, :atom, required: true
+  attr :current, :atom, required: true
+  attr :key, :string, required: true
+  attr :icon, :string, required: true
+  slot :inner_block, required: true
+
+  defp verdict_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={"verdict-#{@verdict}"}
+      phx-click="verdict"
+      phx-value-verdict={@verdict}
+      aria-pressed={to_string(@current == @verdict)}
+      class={[
+        "flex cursor-pointer items-center justify-center gap-1.5 rounded-field border px-3 py-2 font-medium transition active:scale-95",
+        @verdict == :good &&
+          "border-success/40 text-success hover:bg-success/10 aria-pressed:bg-success aria-pressed:text-success-content",
+        @verdict == :bad &&
+          "border-error/40 text-error hover:bg-error/10 aria-pressed:bg-error aria-pressed:text-error-content"
+      ]}
+    >
+      <.icon name={@icon} class="size-4" />
+      {render_slot(@inner_block)}
+      <kbd class="kbd kbd-xs text-base-content">{@key}</kbd>
+    </button>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :to, :string, default: nil
+  attr :key, :string, required: true
+  slot :inner_block, required: true
+
+  defp step_link(%{to: nil} = assigns) do
+    ~H"""
+    <span
+      id={@id}
+      class="flex items-center justify-center gap-1 rounded-field border border-base-300 py-1.5 text-base-content/30"
+    >
+      {render_slot(@inner_block)}
+    </span>
+    """
+  end
+
+  defp step_link(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      patch={@to}
+      class="flex items-center justify-center gap-1 rounded-field border border-base-300 py-1.5 font-medium transition hover:bg-base-200"
+    >
+      {render_slot(@inner_block)}
+      <kbd class="kbd kbd-xs">{@key}</kbd>
+    </.link>
+    """
+  end
+
+  defp whose_label(:claude_work), do: "Claude's work"
+  defp whose_label(:claude_review_missed), do: "Claude's review missed it"
+  defp whose_label(:not_claude), do: "Not Claude"
+  defp whose_label(:model), do: "Model"
+  defp whose_label(:harness), do: "Harness"
+  defp whose_label(:task), do: "Task"
+
+  @hotkeys [
+    {"g / b / s", "Good / bad / skip"},
+    {"1 – 9", "Toggle failure mode N"},
+    {"w", "Cycle whose problem"},
+    {"n", "Write a note"},
+    {"esc", "Leave the note"},
+    {"j / k", "Next / previous trace"},
+    {"u", "Next unannotated trace"},
+    {"e / E", "Next / previous error card"},
+    {"c", "Show or hide system cards"},
+    {"o", "Expand or collapse all cards"},
+    {"?", "This list"}
+  ]
+
+  defp hotkey_overlay(assigns) do
+    assigns = assign(assigns, :hotkeys, @hotkeys)
+
+    ~H"""
+    <div
+      id="hotkey-overlay"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4"
+      phx-click={JS.hide(to: "#hotkey-overlay")}
+    >
+      <div class="w-full max-w-sm rounded-box bg-base-100 p-5 shadow-xl">
+        <h2 class="mb-3 font-semibold">Hotkeys</h2>
+        <dl class="space-y-1.5 text-sm">
+          <div :for={{keys, action} <- @hotkeys} class="flex justify-between gap-4">
+            <dt><kbd class="kbd kbd-sm">{keys}</kbd></dt>
+            <dd class="text-base-content/70">{action}</dd>
+          </div>
+        </dl>
+      </div>
     </div>
     """
   end

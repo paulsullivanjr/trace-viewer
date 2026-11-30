@@ -142,6 +142,48 @@ defmodule TraceViewer.Reviews do
     |> Repo.update()
   end
 
+  @doc "Adds or removes one failure mode on the reviewer's annotation, creating it if needed."
+  def toggle_failure_mode(%Trace{} = trace, reviewer, mode_id) do
+    # Saving no changes returns the existing annotation, or creates an empty one.
+    with {:ok, annotation} <- save_annotation(trace, reviewer, %{}) do
+      annotation = Repo.preload(annotation, :failure_modes)
+      ids = Enum.map(annotation.failure_modes, & &1.id)
+      ids = if mode_id in ids, do: List.delete(ids, mode_id), else: ids ++ [mode_id]
+      set_failure_modes(annotation, ids)
+    end
+  end
+
+  @doc "The \"whose problem\" choices for a source kind."
+  def whose_options(:harness), do: [:model, :harness, :task]
+  def whose_options(_kind), do: [:claude_work, :claude_review_missed, :not_claude]
+
+  @doc "The next whose value for `w`: none, then each option in turn, then none again."
+  def next_whose(kind, current) do
+    options = whose_options(kind)
+
+    case Enum.find_index(options, &(&1 == current)) do
+      nil -> List.first(options)
+      i -> Enum.at(options, i + 1)
+    end
+  end
+
+  ## Moving through a queue
+
+  @doc "The trace after (`:next`) or before (`:prev`) the current one; nil at the ends."
+  def neighbour(traces, current_id, direction) do
+    case Enum.find_index(traces, &(&1.id == current_id)) do
+      nil -> nil
+      0 when direction == :prev -> nil
+      i -> Enum.at(traces, if(direction == :next, do: i + 1, else: i - 1))
+    end
+  end
+
+  @doc "The next trace with no verdict after the current one, wrapping round; nil if none."
+  def next_unannotated(traces, current_id) do
+    {before, rest} = Enum.split_while(traces, &(&1.id != current_id))
+    Enum.find(Enum.drop(rest, 1) ++ before, &is_nil(&1.verdict))
+  end
+
   ## Failure modes
 
   @doc "Failure modes that haven't been merged into another."

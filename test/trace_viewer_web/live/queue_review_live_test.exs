@@ -32,6 +32,9 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
 
   defp event_id(trace, seq), do: Enum.find(Traces.list_events(trace), &(&1.seq == seq)).id
 
+  defp ann(trace), do: Reviews.get_annotation(trace.id, "ana")
+  defp key(view, k), do: view |> element("#queue-review") |> render_hook("key", %{"key" => k})
+
   defp add(queue, traces),
     do: {:ok, _} = Reviews.add_traces_to_queue(queue, Enum.map(traces, & &1.id))
 
@@ -162,6 +165,14 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
     assert has_element?(view, "#event-#{event_id(t, 1)}[data-system]")
     refute has_element?(view, "#event-#{event_id(t, 0)}[data-system]")
     assert has_element?(view, "#toggle-system", "(1)")
+    assert has_element?(view, "#toggle-system kbd", "c")
+  end
+
+  test "hotkeys without a button are hinted above the trace", %{conn: conn, source: s, queue: q} do
+    add(q, [session(s, "T", [])])
+    {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+    for k <- ["e / E", "o", "u", "?"], do: assert(has_element?(view, "#hotkey-hints kbd", k))
   end
 
   test "big traces load 150 steps at a time as you scroll", %{conn: conn, source: s, queue: q} do
@@ -188,7 +199,7 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
     assert has_element?(view, "#cut-#{event_id(t, 0)}", "5,000 more characters")
   end
 
-  test "the right column shows your annotation, read-only", %{conn: conn, source: s, queue: q} do
+  test "the right column shows your saved annotation", %{conn: conn, source: s, queue: q} do
     a = session(s, "A", [])
     b = session(s, "B", [])
     add(q, [a, b])
@@ -205,19 +216,148 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
     {:ok, _} = Reviews.save_annotation(b, "ben", %{verdict: :good})
 
     {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
-    assert has_element?(view, "#annotation", "Bad")
-    assert has_element?(view, "#annotation", "false success")
-    assert has_element?(view, "#annotation", "claude_work")
-    assert has_element?(view, "#annotation", "Claimed tests pass")
+    assert has_element?(view, "#verdict-bad[aria-pressed=true]")
+    assert has_element?(view, "#mode-#{mode.id}[aria-pressed=true]", "false success")
+    assert has_element?(view, "#annotation_whose option[selected][value=claude_work]")
+    assert has_element?(view, "#annotation_note", "Claimed tests pass")
 
+    # ben's verdict isn't ana's
     {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}?trace=#{b.id}")
-    assert has_element?(view, "#annotation", "Not annotated yet")
+    refute has_element?(view, "[id^=verdict-][aria-pressed=true]")
+  end
+
+  describe "annotating" do
+    setup %{source: s, queue: q} do
+      a = session(s, "A", [])
+      b = session(s, "B", [])
+      c = session(s, "C", [])
+      add(q, [a, b, c])
+      %{a: a, b: b, c: c}
+    end
+
+    test "Good / Bad / Skip by click and by key; the status mark follows",
+         %{conn: conn, queue: q, a: a} do
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+      view |> element("#verdict-good") |> render_click()
+      assert ann(a).verdict == :good
+      assert has_element?(view, "#verdict-good[aria-pressed=true]")
+      assert has_element?(view, "#queue-trace-#{a.id} [data-status=good]")
+      assert has_element?(view, "#saved", "Saved")
+
+      key(view, "b")
+      assert ann(a).verdict == :bad
+      assert has_element?(view, "#queue-trace-#{a.id} [data-status=bad]")
+
+      key(view, "s")
+      assert ann(a).verdict == :skip
+    end
+
+    test "failure modes toggle by click and by number; new mode tags the trace",
+         %{conn: conn, queue: q, a: a} do
+      {:ok, m1} = Reviews.create_failure_mode(%{name: "a mode"})
+      {:ok, m2} = Reviews.create_failure_mode(%{name: "b mode"})
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+      assert has_element?(view, "#mode-#{m2.id}", "2")
+      view |> element("#mode-#{m1.id}") |> render_click()
+      assert Enum.map(ann(a).failure_modes, & &1.id) == [m1.id]
+      assert has_element?(view, "#mode-#{m1.id}[aria-pressed=true]")
+
+      key(view, "1")
+      assert ann(a).failure_modes == []
+      key(view, "2")
+      assert Enum.map(ann(a).failure_modes, & &1.id) == [m2.id]
+      # no mode 9: nothing happens
+      key(view, "9")
+
+      view |> form("#new-mode-form", %{"name" => "did extra work"}) |> render_submit()
+      assert "did extra work" in Enum.map(ann(a).failure_modes, & &1.name)
+      assert has_element?(view, "#failure-modes [aria-pressed=true]", "did extra work")
+    end
+
+    test "whose by select and by w; note autosaves", %{conn: conn, queue: q, a: a} do
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+      view
+      |> form("#annotation-form", %{"annotation" => %{"whose" => "not_claude"}})
+      |> render_change()
+
+      assert ann(a).whose == :not_claude
+
+      key(view, "w")
+      assert ann(a).whose == nil
+      key(view, "w")
+      assert ann(a).whose == :claude_work
+
+      view
+      |> form("#annotation-form", %{"annotation" => %{"note" => "Claimed tests pass"}})
+      |> render_change()
+
+      assert ann(a).note == "Claimed tests pass"
+      assert ann(a).whose == :claude_work
+    end
+
+    test "Back / Next and j / k / u move through the queue",
+         %{conn: conn, queue: q, a: a, b: b, c: c} do
+      {:ok, _} = Reviews.save_annotation(b, "ana", %{verdict: :good})
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+      refute has_element?(view, "#back[href]")
+      view |> element("#next") |> render_click()
+      assert_patch(view, ~p"/queues/#{q.id}?trace=#{b.id}")
+
+      key(view, "j")
+      assert_patch(view, ~p"/queues/#{q.id}?trace=#{c.id}")
+      refute has_element?(view, "#next[href]")
+      key(view, "k")
+      assert_patch(view, ~p"/queues/#{q.id}?trace=#{b.id}")
+
+      # u skips b (annotated) and wraps: from c to a
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}?trace=#{c.id}")
+      key(view, "u")
+      assert_patch(view, ~p"/queues/#{q.id}?trace=#{a.id}")
+    end
+
+    test "u says so when everything is annotated", %{conn: conn, queue: q, a: a, b: b, c: c} do
+      for t <- [a, b, c], do: {:ok, _} = Reviews.save_annotation(t, "ana", %{verdict: :good})
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+      assert key(view, "u") =~ "Every trace in this queue is annotated"
+    end
+
+    test "Unannotated only hides annotated traces but keeps the open one",
+         %{conn: conn, queue: q, a: a, b: b, c: c} do
+      {:ok, _} = Reviews.save_annotation(b, "ana", %{verdict: :good})
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+      view |> element("#unannotated-toggle") |> render_click()
+      assert_patch(view, ~p"/queues/#{q.id}?trace=#{a.id}&unannotated=1")
+      refute has_element?(view, "#queue-trace-#{b.id}")
+
+      # rating the open trace keeps it listed; Next skips b and keeps the filter
+      key(view, "g")
+      assert has_element?(view, "#queue-trace-#{a.id}")
+      key(view, "j")
+      assert_patch(view, ~p"/queues/#{q.id}?trace=#{c.id}&unannotated=1")
+      refute has_element?(view, "#queue-trace-#{a.id}")
+    end
+
+    test "harness traces offer the harness whose choices", %{conn: conn} do
+      harness = source_fixture(%{kind: :harness, name: "Harness", root_path: "/tmp/h"})
+      t = session(harness, "Task 1", [])
+      {:ok, hq} = Reviews.create_queue(%{name: "H"})
+      add(hq, [t])
+
+      {:ok, view, _html} = live(conn, ~p"/queues/#{hq.id}")
+      assert has_element?(view, "#annotation_whose option[value=harness]")
+      refute has_element?(view, "#annotation_whose option[value=claude_work]")
+    end
   end
 
   test "works before you've set your name", %{source: s, queue: q} do
     add(q, [session(s, "T", [])])
     {:ok, view, _html} = live(Phoenix.ConnTest.build_conn(), ~p"/queues/#{q.id}")
-    assert has_element?(view, "#annotation", "Not annotated yet")
+    assert view |> element("#verdict-good") |> render_click() =~ "Set your name"
   end
 
   test "an empty queue says so", %{conn: conn, queue: q} do
