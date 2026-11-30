@@ -39,3 +39,6 @@ npm-debug.log
 # The global gitignore ignores tasks/ (for tasks/todo.md); keep Mix tasks tracked.
 !lib/mix/tasks/
 !test/mix/tasks/
+
+# Hand-labelling samples hold real trace text; keep them out of git.
+label_sample*.csv
