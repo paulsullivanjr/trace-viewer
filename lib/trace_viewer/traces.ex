@@ -82,7 +82,7 @@ defmodule TraceViewer.Traces do
 
     rows =
       filters
-      |> filtered(reviewer, opts)
+      |> filter_query(reviewer, opts)
       |> after_cursor(field, dir, opts[:cursor])
       |> order_by(^order(field, dir))
       |> limit(^(limit + 1))
@@ -99,7 +99,7 @@ defmodule TraceViewer.Traces do
   def trace_stats(%Filters{source: source_id} = filters, reviewer, opts \\ [])
       when is_integer(source_id) do
     filters
-    |> filtered(reviewer, opts)
+    |> filter_query(reviewer, opts)
     |> select([t, annotation: a], %{
       total: count(t.id),
       annotated: count(a.verdict),
@@ -115,7 +115,7 @@ defmodule TraceViewer.Traces do
     {field, dir} = @sorts[filters.sort]
 
     filters
-    |> filtered(reviewer, opts)
+    |> filter_query(reviewer, opts)
     |> order_by(^order(field, dir))
     |> select([t], t.id)
     |> Repo.all()
@@ -132,7 +132,12 @@ defmodule TraceViewer.Traces do
     )
   end
 
-  defp filtered(filters, reviewer, opts) do
+  @doc """
+  Traces matching the filters, left-joined to the reviewer's annotation (named bindings
+  `:trace` and `:annotation`). Unlike the listing functions, the source is optional.
+  Option: `:now` (for the 7/30-day filters).
+  """
+  def filter_query(%Filters{} = filters, reviewer, opts \\ []) do
     now = Keyword.get(opts, :now) || DateTime.utc_now()
 
     # No reviewer name yet: match no annotations (names are never empty).
@@ -140,17 +145,28 @@ defmodule TraceViewer.Traces do
       as: :trace,
       left_join: a in Annotation,
       as: :annotation,
-      on: a.trace_id == t.id and a.reviewer == ^(reviewer || ""),
-      where: t.source_id == ^filters.source
+      on: a.trace_id == t.id and a.reviewer == ^(reviewer || "")
     )
+    |> filter_source(filters.source)
     |> filter_status(filters.status)
     |> filter_project(filters.project)
     |> filter_dates(filters, now)
     |> filter_flags(filters.flags)
     |> filter_mode(filters.mode)
     |> filter_queue(filters.queue)
+    |> filter_whose(filters.whose)
+    |> filter_model(filters.model)
     |> search(filters.q)
   end
+
+  defp filter_source(query, nil), do: query
+  defp filter_source(query, source_id), do: where(query, [t], t.source_id == ^source_id)
+
+  defp filter_whose(query, nil), do: query
+  defp filter_whose(query, whose), do: where(query, [annotation: a], a.whose == ^whose)
+
+  defp filter_model(query, nil), do: query
+  defp filter_model(query, model), do: where(query, [t], t.model == ^model)
 
   # The reviewer's annotation has this failure mode; `:none` is bad with no mode yet.
   defp filter_mode(query, nil), do: query

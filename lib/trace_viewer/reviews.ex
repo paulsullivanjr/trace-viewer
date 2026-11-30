@@ -215,6 +215,88 @@ defmodule TraceViewer.Reviews do
     %FailureMode{} |> FailureMode.changeset(attrs) |> Repo.insert()
   end
 
+  @doc "A changeset for the rename / describe form."
+  def change_failure_mode(%FailureMode{} = mode, attrs \\ %{}),
+    do: FailureMode.changeset(mode, attrs)
+
+  @doc "Renames or describes a mode."
+  def update_failure_mode(%FailureMode{} = mode, attrs) do
+    mode |> FailureMode.changeset(attrs) |> Repo.update()
+  end
+
+  @doc "Modes merged into this one (directly), by name."
+  def merged_from(%FailureMode{id: id}) do
+    Repo.all(from m in FailureMode, where: m.merged_into_id == ^id, order_by: m.name)
+  end
+
+  @doc """
+  Merges `from` into `into`: every annotation tagged `from` is also tagged `into`, and
+  `from` (and anything merged into it before) points at `into`. The old tag rows stay
+  as history; merged modes drop out of lists and counts.
+  """
+  def merge_failure_modes(%FailureMode{} = from, %FailureMode{} = into) do
+    if from.id == into.id or into.merged_into_id != nil do
+      {:error, :invalid_merge}
+    else
+      Repo.transact(fn ->
+        tag_mode(
+          from(am in "annotation_failure_modes", where: am.failure_mode_id == ^from.id),
+          into
+        )
+
+        Repo.update_all(from(m in FailureMode, where: m.merged_into_id == ^from.id),
+          set: [merged_into_id: into.id]
+        )
+
+        from |> Ecto.Changeset.change(merged_into_id: into.id) |> Repo.update()
+      end)
+    end
+  end
+
+  @doc """
+  Splits a mode: on the reviewer's annotations of these traces, swaps `from` for
+  `target` (an existing mode, or a name to find or create). Returns `{:ok, target}`.
+  """
+  def split_failure_mode(%FailureMode{} = from, trace_ids, reviewer, target) do
+    Repo.transact(fn ->
+      with {:ok, target} <- split_target(target),
+           :ok <- if(target.id == from.id, do: {:error, :same_mode}, else: :ok) do
+        tagged =
+          from am in "annotation_failure_modes",
+            join: a in Annotation,
+            on: a.id == am.annotation_id,
+            where:
+              am.failure_mode_id == ^from.id and a.reviewer == ^reviewer and
+                a.trace_id in ^trace_ids
+
+        tag_mode(tagged, target)
+        Repo.delete_all(tagged)
+        {:ok, target}
+      end
+    end)
+  end
+
+  defp split_target(%FailureMode{} = mode), do: {:ok, mode}
+  defp split_target(name) when is_binary(name), do: find_or_create_mode(String.trim(name), nil)
+
+  # Tags `mode` on every annotation in the `annotation_failure_modes` query.
+  defp tag_mode(tag_rows, mode) do
+    rows = select(tag_rows, [am], %{annotation_id: am.annotation_id, failure_mode_id: ^mode.id})
+    Repo.insert_all("annotation_failure_modes", rows, on_conflict: :nothing)
+  end
+
+  @doc "Traces whose annotation by this reviewer has the mode, newest first."
+  def list_mode_traces(%FailureMode{id: id}, reviewer) do
+    Repo.all(
+      from t in Trace,
+        join: a in Annotation,
+        on: a.trace_id == t.id and a.reviewer == ^(reviewer || ""),
+        join: am in "annotation_failure_modes",
+        on: am.annotation_id == a.id and am.failure_mode_id == ^id,
+        order_by: [desc_nulls_last: t.started_at, desc: t.id]
+    )
+  end
+
   ## Categorisations
 
   @doc "Starts a categorisation run (status `:running`, run now)."

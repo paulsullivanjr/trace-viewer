@@ -125,6 +125,33 @@ defmodule TraceViewer.Traces.ListingTest do
 
       assert titles(list(s, %{"queue" => to_string(queue.id)})) == ["inside"]
     end
+
+    test "whose (the reviewer's) and model", %{source: s} do
+      mine = trace(s, %{title: "mine", model: "opus", started_at: days_ago(1)})
+      theirs = trace(s, %{title: "theirs", model: "sonnet", started_at: days_ago(2)})
+      {:ok, _} = Reviews.save_annotation(mine, "ana", %{verdict: :bad, whose: :claude_work})
+      {:ok, _} = Reviews.save_annotation(theirs, "ana", %{verdict: :bad, whose: :not_claude})
+
+      assert titles(list(s, %{"whose" => "claude_work"})) == ["mine"]
+      assert titles(list(s, %{"whose" => "claude_work"}, reviewer: "ben")) == []
+      assert titles(list(s, %{"model" => "sonnet"})) == ["theirs"]
+    end
+  end
+
+  describe "filter_query/3" do
+    test "works without a source", %{source: s, other: o} do
+      a = trace(s, %{title: "a", project: "p"})
+      b = trace(o, %{title: "b", project: "p"})
+      trace(o, %{title: "c", project: "q"})
+
+      ids =
+        %Filters{project: "p"}
+        |> Traces.filter_query("ana", now: @now)
+        |> select([t], t.id)
+        |> Repo.all()
+
+      assert Enum.sort(ids) == Enum.sort([a.id, b.id])
+    end
   end
 
   describe "list_traces/3 search" do

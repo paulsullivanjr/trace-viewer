@@ -195,8 +195,9 @@ defmodule TraceViewerWeb.TracesLive do
     {:noreply, patch(socket, changes)}
   end
 
-  def handle_event("clear", %{"key" => key}, socket) when key in ["mode", "queue"],
-    do: {:noreply, patch(socket, %{key => nil})}
+  def handle_event("clear", %{"key" => key}, socket)
+      when key in ["mode", "queue", "whose", "model"],
+      do: {:noreply, patch(socket, %{key => nil})}
 
   def handle_event("filter", %{"filters" => changes}, socket) do
     {:noreply, patch(socket, Map.take(changes, ~w(project sort from to)))}
@@ -274,8 +275,8 @@ defmodule TraceViewerWeb.TracesLive do
 
   defp traces_path(%Filters{} = filters), do: ~p"/traces?#{Filters.to_params(filters)}"
 
-  # Labels for the failure-mode and queue filters set by the Queues page.
-  defp scope_chips(%Filters{mode: mode, queue: queue}) do
+  # Labels for the filters set by click-through from the Queues and Failure modes pages.
+  defp scope_chips(%Filters{mode: mode, queue: queue, whose: whose, model: model}) do
     mode_label =
       case mode do
         nil -> nil
@@ -284,7 +285,17 @@ defmodule TraceViewerWeb.TracesLive do
       end
 
     queue_label = queue && "Queue: #{name_or_id(Reviews.get_queue(queue), queue)}"
-    for {key, label} <- [mode: mode_label, queue: queue_label], label, do: {key, label}
+    whose_label = whose && "Whose: #{whose}"
+    model_label = model && "Model: #{model}"
+
+    for {key, label} <- [
+          mode: mode_label,
+          queue: queue_label,
+          whose: whose_label,
+          model: model_label
+        ],
+        label,
+        do: {key, label}
   end
 
   defp name_or_id(nil, id), do: "##{id}"

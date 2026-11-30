@@ -25,6 +25,7 @@ defmodule TraceViewerWeb.Router do
       live "/traces", TracesLive
       live "/queues", QueuesLive
       live "/queues/:id", QueueReviewLive
+      live "/failure-modes", FailureModesLive
       live "/import", ImportLive
     end
   end

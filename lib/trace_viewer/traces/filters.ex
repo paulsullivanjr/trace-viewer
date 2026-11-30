@@ -15,7 +15,9 @@ defmodule TraceViewer.Traces.Filters do
             sort: :newest,
             q: nil,
             mode: nil,
-            queue: nil
+            queue: nil,
+            whose: nil,
+            model: nil
 
   @statuses %{
     "annotated" => :annotated,
@@ -38,6 +40,11 @@ defmodule TraceViewer.Traces.Filters do
     "hit_step_limit" => :hit_step_limit
   }
 
+  @whose Map.new(
+           ~w(claude_work claude_review_missed not_claude model harness task)a,
+           &{Atom.to_string(&1), &1}
+         )
+
   def flags, do: Map.values(@flags)
 
   def parse(params) do
@@ -58,7 +65,9 @@ defmodule TraceViewer.Traces.Filters do
       sort: @sorts[params["sort"]] || :newest,
       q: text(params["q"]),
       mode: if(params["mode"] == "none", do: :none, else: integer(params["mode"])),
-      queue: integer(params["queue"])
+      queue: integer(params["queue"]),
+      whose: @whose[params["whose"]],
+      model: text(params["model"])
     }
   end
 
@@ -75,7 +84,9 @@ defmodule TraceViewer.Traces.Filters do
       "sort" => if(f.sort != :newest, do: key(@sorts, f.sort)),
       "q" => f.q,
       "mode" => f.mode && to_string(f.mode),
-      "queue" => f.queue && to_string(f.queue)
+      "queue" => f.queue && to_string(f.queue),
+      "whose" => f.whose && Atom.to_string(f.whose),
+      "model" => f.model
     }
     |> Map.reject(fn {_k, v} -> is_nil(v) end)
   end

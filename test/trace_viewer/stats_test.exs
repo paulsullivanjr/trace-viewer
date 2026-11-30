@@ -9,6 +9,12 @@ defmodule TraceViewer.StatsTest do
     assert_interval(Stats.wilson(166, 233), {0.6513, 0.7667})
   end
 
+  test "wilson/2 for bad rates (hand-worked: 4 of 7, 38 of 120, 1 of 10)" do
+    assert_interval(Stats.wilson(4, 7), {0.2505, 0.8418})
+    assert_interval(Stats.wilson(38, 120), {0.2402, 0.4045})
+    assert_interval(Stats.wilson(1, 10), {0.0179, 0.4042})
+  end
+
   test "wilson/2 stays inside 0..1 at the edges" do
     assert_interval(Stats.wilson(0, 10), {0.0, 0.2775})
     assert_interval(Stats.wilson(10, 10), {0.7225, 1.0})

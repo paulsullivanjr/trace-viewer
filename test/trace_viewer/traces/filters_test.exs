@@ -82,4 +82,14 @@ defmodule TraceViewer.Traces.FiltersTest do
       assert params |> Filters.parse() |> Filters.to_params() == params
     end
   end
+
+  test "whose and model, for click-through from the Failure modes page" do
+    assert %{whose: :claude_work, model: "opus"} =
+             Filters.parse(%{"whose" => "claude_work", "model" => " opus "})
+
+    assert %{whose: nil, model: nil} = Filters.parse(%{"whose" => "bogus", "model" => ""})
+
+    params = %{"source" => "1", "whose" => "not_claude", "model" => "opus"}
+    assert params |> Filters.parse() |> Filters.to_params() == params
+  end
 end

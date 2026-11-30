@@ -100,7 +100,7 @@ defmodule TraceViewerWeb.Layouts do
       {"Home", :home, nil},
       {"Traces", :traces, ~p"/traces"},
       {"Queues", :queues, ~p"/queues"},
-      {"Failure modes", :failure_modes, nil},
+      {"Failure modes", :failure_modes, ~p"/failure-modes"},
       {"Import", :import, ~p"/import"}
     ]
   end
