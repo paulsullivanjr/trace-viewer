@@ -3,7 +3,7 @@ defmodule TraceViewer.Reviews do
   import Ecto.Query
 
   alias TraceViewer.Repo
-  alias TraceViewer.Traces.Trace
+  alias TraceViewer.Traces.{Event, Trace}
 
   alias TraceViewer.Reviews.{
     Annotation,
@@ -120,7 +120,7 @@ defmodule TraceViewer.Reviews do
   def get_annotation(trace_id, reviewer) do
     Annotation
     |> Repo.get_by(trace_id: trace_id, reviewer: reviewer)
-    |> Repo.preload(:failure_modes)
+    |> Repo.preload([:failure_modes, :first_problem_event])
   end
 
   @doc "Creates or updates the one annotation this reviewer has on this trace."
@@ -150,6 +150,23 @@ defmodule TraceViewer.Reviews do
       ids = Enum.map(annotation.failure_modes, & &1.id)
       ids = if mode_id in ids, do: List.delete(ids, mode_id), else: ids ++ [mode_id]
       set_failure_modes(annotation, ids)
+    end
+  end
+
+  @doc """
+  Pins one of the trace's events as the first problem; pinning the pinned event unpins it.
+  Returns `{:error, :not_found}` for an event from another trace.
+  """
+  def toggle_first_problem(%Trace{id: trace_id} = trace, reviewer, event_id) do
+    if Repo.exists?(from e in Event, where: e.id == ^event_id and e.trace_id == ^trace_id) do
+      current = Repo.get_by(Annotation, trace_id: trace_id, reviewer: reviewer)
+      pinned = current && current.first_problem_event_id
+
+      save_annotation(trace, reviewer, %{
+        first_problem_event_id: unless(pinned == event_id, do: event_id)
+      })
+    else
+      {:error, :not_found}
     end
   end
 

@@ -354,6 +354,72 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
     end
   end
 
+  describe "first problem (step 7)" do
+    setup %{source: s, queue: q} do
+      t =
+        session(s, "T", [
+          e(0, :user, content: "add a flags table"),
+          e(1, :subagent, name: "tests", call_id: "s1", content: "Write the tests"),
+          e(2, :assistant, content: "done", parent_seq: 1),
+          e(3, :assistant, content: "Done: all tests pass.")
+        ])
+
+      add(q, [t])
+      %{t: t}
+    end
+
+    defp pin(view, id), do: view |> element("#queue-review") |> render_hook("pin", %{"id" => id})
+
+    test "clicking a card's pin pins it; clicking again unpins", %{conn: conn, queue: q, t: t} do
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+      card = "#event-#{event_id(t, 3)}"
+      assert has_element?(view, "#first-problem", "Not pinned")
+
+      view |> element("#{card} [data-pin]") |> render_click()
+      assert ann(t).first_problem_event_id == event_id(t, 3)
+      assert has_element?(view, "#{card}[data-pinned]")
+      assert has_element?(view, "#first-problem a[href='#{card}']", "step 4")
+
+      view |> element("#{card} [data-pin]") |> render_click()
+      assert ann(t).first_problem_event_id == nil
+      refute has_element?(view, "#{card}[data-pinned]")
+      assert has_element?(view, "#first-problem", "Not pinned")
+    end
+
+    test "x (the hook's pin event) moves the pin, also into a subagent",
+         %{conn: conn, queue: q, t: t} do
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+      pin(view, event_id(t, 0))
+      assert has_element?(view, "#event-#{event_id(t, 0)}[data-pinned]")
+
+      pin(view, event_id(t, 2))
+      refute has_element?(view, "#event-#{event_id(t, 0)}[data-pinned]")
+      assert has_element?(view, "#event-#{event_id(t, 2)}[data-pinned]")
+      assert has_element?(view, "#first-problem", "step 3")
+    end
+
+    test "the unpin button in the panel clears it", %{conn: conn, queue: q, t: t} do
+      {:ok, _} = Reviews.toggle_first_problem(t, "ana", event_id(t, 3))
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+      assert has_element?(view, "#event-#{event_id(t, 3)}[data-pinned]")
+
+      view |> element("#unpin") |> render_click()
+      assert ann(t).first_problem_event_id == nil
+      refute has_element?(view, "[data-pinned]")
+    end
+
+    test "x with nothing selected, or another trace's event, says so",
+         %{conn: conn, source: s, queue: q, t: t} do
+      other = session(s, "Other", [e(0, :user, content: "hi")])
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+
+      assert pin(view, nil) =~ "Select a card first"
+      pin(view, event_id(other, 0))
+      assert ann(t) == nil
+    end
+  end
+
   test "works before you've set your name", %{source: s, queue: q} do
     add(q, [session(s, "T", [])])
     {:ok, view, _html} = live(Phoenix.ConnTest.build_conn(), ~p"/queues/#{q.id}")

@@ -257,4 +257,45 @@ defmodule TraceViewer.ReviewsTest do
       assert Reviews.next_unannotated([%{id: 1, verdict: :bad}], 1) == nil
     end
   end
+
+  describe "toggle_first_problem/3 (step 7)" do
+    setup do
+      trace = trace_fixture()
+
+      {:ok, 2} =
+        TraceViewer.Traces.replace_events(trace, [
+          %{seq: 0, kind: :user},
+          %{seq: 1, kind: :assistant}
+        ])
+
+      [e0, e1] = TraceViewer.Traces.list_events(trace)
+      %{trace: trace, e0: e0, e1: e1}
+    end
+
+    test "pins, moves the pin, and unpins the pinned event", %{trace: t, e0: e0, e1: e1} do
+      assert {:ok, _} = Reviews.toggle_first_problem(t, "ana", e0.id)
+      assert Reviews.get_annotation(t.id, "ana").first_problem_event.id == e0.id
+
+      assert {:ok, _} = Reviews.toggle_first_problem(t, "ana", e1.id)
+      assert Reviews.get_annotation(t.id, "ana").first_problem_event.seq == 1
+
+      assert {:ok, _} = Reviews.toggle_first_problem(t, "ana", e1.id)
+      assert Reviews.get_annotation(t.id, "ana").first_problem_event == nil
+    end
+
+    test "keeps the rest of the annotation", %{trace: t, e0: e0} do
+      {:ok, _} = Reviews.save_annotation(t, "ana", %{verdict: :bad, note: "n"})
+      {:ok, _} = Reviews.toggle_first_problem(t, "ana", e0.id)
+      assert %{verdict: :bad, note: "n"} = Reviews.get_annotation(t.id, "ana")
+    end
+
+    test "refuses an event from another trace", %{trace: t} do
+      other = trace_fixture()
+      {:ok, 1} = TraceViewer.Traces.replace_events(other, [%{seq: 0, kind: :user}])
+      [theirs] = TraceViewer.Traces.list_events(other)
+
+      assert {:error, :not_found} = Reviews.toggle_first_problem(t, "ana", theirs.id)
+      assert Reviews.get_annotation(t.id, "ana") == nil
+    end
+  end
 end

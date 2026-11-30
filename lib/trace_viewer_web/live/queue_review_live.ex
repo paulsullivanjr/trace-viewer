@@ -62,7 +62,6 @@ defmodule TraceViewerWeb.QueueReviewLive do
       card: [],
       system_count: 0,
       annotation: nil,
-      first_problem: nil,
       source_kind: nil,
       saved?: false,
       shown: 0,
@@ -77,15 +76,10 @@ defmodule TraceViewerWeb.QueueReviewLive do
     importer = Importer.for_kind(kind)
     annotation = Reviews.get_annotation(trace.id, socket.assigns.reviewer)
 
-    first_problem =
-      annotation && annotation.first_problem_event_id &&
-        Enum.find(events, &(&1.id == annotation.first_problem_event_id))
-
     socket
     |> assign(
       card: if(importer, do: importer.metadata_card(trace), else: []),
       system_count: Enum.count(events, &(&1.kind == :system)),
-      first_problem: first_problem,
       source_kind: kind,
       saved?: false,
       shown: 0
@@ -142,6 +136,14 @@ defmodule TraceViewerWeb.QueueReviewLive do
   end
 
   def handle_event("key", %{"key" => key}, socket), do: {:noreply, key(socket, key)}
+
+  # From a card's pin, the panel's unpin, or `x` on the selected card (id nil if none).
+  def handle_event("pin", %{"id" => id}, socket) do
+    case Integer.parse(to_string(id)) do
+      {id, ""} -> {:noreply, pin(socket, id)}
+      _ -> {:noreply, put_flash(socket, :error, "Select a card first (click it), then press x.")}
+    end
+  end
 
   # Keys that change data or move between traces; the rest are handled in the browser.
   defp key(socket, verdict) when verdict in ~w(g b s),
@@ -204,6 +206,32 @@ defmodule TraceViewerWeb.QueueReviewLive do
     end
   end
 
+  defp pin(%{assigns: %{reviewer: nil}} = socket, _id), do: no_name(socket)
+
+  defp pin(socket, event_id) do
+    %{current: current, reviewer: reviewer, pinned_id: old} = socket.assigns
+
+    case Reviews.toggle_first_problem(current, reviewer, event_id) do
+      {:ok, _} -> socket |> saved() |> restream([old, event_id])
+      {:error, _} -> put_flash(socket, :error, "That step isn't in this trace.")
+    end
+  end
+
+  # Re-renders only the loaded top-level steps that hold any of these events.
+  defp restream(socket, event_ids) do
+    socket.assigns.current
+    |> Traces.list_events()
+    |> Traces.event_tree()
+    |> Enum.take(socket.assigns.shown)
+    |> Enum.filter(fn node -> Enum.any?(node_ids(node), &(&1 in event_ids)) end)
+    |> Enum.reduce(socket, &stream_insert(&2, :nodes, &1))
+  end
+
+  defp node_ids(node) do
+    report = if node.report, do: [node.report.id], else: []
+    [node.event.id | report] ++ Enum.flat_map(node.children, &node_ids/1)
+  end
+
   defp no_name(socket), do: put_flash(socket, :error, "Set your name first (top right).")
 
   # Reloads the annotation and updates the open trace's status mark in the list.
@@ -234,7 +262,13 @@ defmodule TraceViewerWeb.QueueReviewLive do
       )
 
     tagged = if annotation, do: Enum.map(annotation.failure_modes, & &1.id), else: []
-    assign(socket, annotation: annotation, form: form, tagged: tagged)
+
+    assign(socket,
+      annotation: annotation,
+      form: form,
+      tagged: tagged,
+      pinned_id: annotation && annotation.first_problem_event_id
+    )
   end
 
   @impl true
@@ -320,6 +354,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
               <span><kbd class="kbd kbd-xs">e / E</kbd> errors</span>
               <span><kbd class="kbd kbd-xs">o</kbd> expand all</span>
               <span><kbd class="kbd kbd-xs">u</kbd> next unannotated</span>
+              <span><kbd class="kbd kbd-xs">x</kbd> pin selected card</span>
               <button
                 type="button"
                 phx-click={JS.toggle(to: "#hotkey-overlay", display: "flex")}
@@ -365,6 +400,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
                 id={dom_id}
                 node={node}
                 nested={false}
+                pinned_id={@pinned_id}
               />
             </div>
           <% else %>
@@ -385,7 +421,6 @@ defmodule TraceViewerWeb.QueueReviewLive do
         <aside :if={@current} class="lg:sticky lg:top-6 lg:self-start">
           <.annotation
             annotation={@annotation}
-            first_problem={@first_problem}
             failure_modes={@failure_modes}
             tagged={@tagged}
             form={@form}
@@ -424,6 +459,9 @@ defmodule TraceViewerWeb.QueueReviewLive do
             if (SERVER_KEYS.test(e.key)) {
               this.errorIndex = -1
               this.pushEvent("key", { key: e.key })
+            } else if (e.key === "x") {
+              const card = this.selected?.isConnected ? this.selected : null
+              this.pushEvent("pin", { id: card ? card.dataset.eventId : null })
             } else if (e.key === "n") {
               document.getElementById("annotation_note")?.focus()
             } else if (e.key === "e" || e.key === "E") {
@@ -442,6 +480,15 @@ defmodule TraceViewerWeb.QueueReviewLive do
             e.preventDefault()
           }
           window.addEventListener("keydown", this.onKey)
+
+          // Clicking a card selects it for x (sticky through server updates).
+          this.el.addEventListener("click", (e) => {
+            const card = e.target.closest("#events [data-event-id]")
+            if (!card) return
+            if (this.selected && this.selected !== card) this.js().removeAttribute(this.selected, "data-selected")
+            this.selected = card
+            this.js().setAttribute(card, "data-selected", "")
+          })
         },
         destroyed() {
           window.removeEventListener("keydown", this.onKey)
@@ -469,17 +516,29 @@ defmodule TraceViewerWeb.QueueReviewLive do
   attr :id, :string, required: true
   attr :node, :map, required: true
   attr :nested, :boolean, required: true
+  attr :pinned_id, :any, required: true
 
   defp tree_node(%{node: %{event: %{kind: :subagent}}} = assigns) do
     ~H"""
-    <details id={@id} open class="rounded-box border border-secondary/40 bg-secondary/5">
+    <details
+      id={@id}
+      open
+      data-event-id={@node.event.id}
+      data-pinned={@pinned_id == @node.event.id}
+      class={[
+        "rounded-box border border-secondary/40 bg-secondary/5",
+        selectable(),
+        @pinned_id == @node.event.id && pinned()
+      ]}
+    >
       <summary class="flex cursor-pointer select-none items-center gap-2 px-4 py-2 text-sm">
         <.icon name="hero-user-group" class="size-4 text-secondary" />
         <span class="font-medium">Subagent · {@node.event.name}</span>
         <span class="text-base-content/60">
           ({length(@node.children)} {if length(@node.children) == 1, do: "step", else: "steps"})
         </span>
-        <span class="ml-auto text-xs text-base-content/50">
+        <.pin event={@node.event} pinned={@pinned_id == @node.event.id} />
+        <span class="shrink-0 text-xs text-base-content/50">
           {Format.local_clock(@node.event.timestamp)}
         </span>
       </summary>
@@ -490,12 +549,14 @@ defmodule TraceViewerWeb.QueueReviewLive do
           id={"event-#{child.event.id}"}
           node={child}
           nested={true}
+          pinned_id={@pinned_id}
         />
         <.card
           :if={@node.report}
           id={"event-#{@node.report.id}"}
           event={@node.report}
           label="Report"
+          pinned={@pinned_id == @node.report.id}
         />
       </div>
     </details>
@@ -504,13 +565,19 @@ defmodule TraceViewerWeb.QueueReviewLive do
 
   defp tree_node(assigns) do
     ~H"""
-    <.card id={@id} event={@node.event} label={label(@node.event, @nested)} />
+    <.card
+      id={@id}
+      event={@node.event}
+      label={label(@node.event, @nested)}
+      pinned={@pinned_id == @node.event.id}
+    />
     """
   end
 
   attr :id, :string, required: true
   attr :event, :map, required: true
   attr :label, :string, required: true
+  attr :pinned, :boolean, required: true
 
   defp card(assigns) do
     ~H"""
@@ -520,8 +587,12 @@ defmodule TraceViewerWeb.QueueReviewLive do
       data-kind={@event.kind}
       data-error={@event.is_error}
       data-system={@event.kind == :system}
+      data-event-id={@event.id}
+      data-pinned={@pinned}
       class={[
         "rounded-box border bg-base-100",
+        selectable(),
+        @pinned && pinned(),
         @event.is_error && "border-error/60 bg-error/5",
         !@event.is_error && @event.kind == :system &&
           "border-base-300 bg-base-200/60 text-base-content/70",
@@ -544,7 +615,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
         <span :if={@event.call_id} class="truncate font-mono text-xs text-base-content/40">
           {@event.call_id}
         </span>
-        <span class="ml-auto shrink-0 text-xs text-base-content/50">
+        <.pin event={@event} pinned={@pinned} />
+        <span class="shrink-0 text-xs text-base-content/50">
           {Format.local_clock(@event.timestamp)}
         </span>
       </summary>
@@ -552,6 +624,41 @@ defmodule TraceViewerWeb.QueueReviewLive do
         <.content event={@event} lines={if(@event.kind == :tool_result, do: 3, else: 12)} />
       </div>
     </details>
+    """
+  end
+
+  defp selectable,
+    do:
+      "transition-shadow data-selected:outline-2 data-selected:outline-offset-2 data-selected:outline-primary/40"
+
+  defp pinned, do: "ring-2 ring-warning"
+
+  attr :event, :map, required: true
+  attr :pinned, :boolean, required: true
+
+  # Pushed right by ml-auto, next to the time. Faint until hovered, unless pinned.
+  defp pin(assigns) do
+    ~H"""
+    <span
+      :if={@pinned}
+      class="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning"
+    >
+      first problem
+    </span>
+    <button
+      type="button"
+      data-pin
+      phx-click="pin"
+      phx-value-id={@event.id}
+      title={if @pinned, do: "Unpin (x)", else: "Pin as the first problem (x)"}
+      aria-pressed={to_string(@pinned)}
+      class={[
+        "flex shrink-0 cursor-pointer items-center rounded-field p-0.5 transition hover:bg-base-200 aria-pressed:text-warning",
+        !@pinned && "ml-auto text-base-content/30 hover:text-base-content"
+      ]}
+    >
+      <.icon name={if @pinned, do: "hero-map-pin-solid", else: "hero-map-pin"} class="size-4" />
+    </button>
     """
   end
 
@@ -642,7 +749,6 @@ defmodule TraceViewerWeb.QueueReviewLive do
   end
 
   attr :annotation, :any, required: true
-  attr :first_problem, :any, required: true
   attr :failure_modes, :list, required: true
   attr :tagged, :list, required: true
   attr :form, Phoenix.HTML.Form, required: true
@@ -727,12 +833,31 @@ defmodule TraceViewerWeb.QueueReviewLive do
         />
       </.form>
 
-      <div :if={@first_problem}>
-        <p class="text-xs text-base-content/60">First problem</p>
-        <a href={"#event-#{@first_problem.id}"} class="text-primary hover:underline">
-          step {@first_problem.seq + 1}
-        </a>
-      </div>
+      <section id="first-problem">
+        <h3 class="mb-1 flex items-center gap-1.5 font-medium">
+          First problem <kbd class="kbd kbd-xs">x</kbd>
+        </h3>
+        <%= if event = @annotation && @annotation.first_problem_event do %>
+          <div class="flex items-center gap-2">
+            <.icon name="hero-map-pin-solid" class="size-4 text-warning" />
+            <a href={"#event-#{event.id}"} class="font-medium text-primary hover:underline">
+              step {event.seq + 1}
+            </a>
+            <button
+              type="button"
+              id="unpin"
+              phx-click="pin"
+              phx-value-id={event.id}
+              title="Unpin"
+              class="ml-auto cursor-pointer rounded-field p-0.5 text-base-content/50 transition hover:bg-base-200 hover:text-base-content"
+            >
+              <.icon name="hero-x-mark" class="size-4" />
+            </button>
+          </div>
+        <% else %>
+          <p class="text-xs text-base-content/50">Not pinned · select a card, press x</p>
+        <% end %>
+      </section>
 
       <p id="saved" class="flex items-center gap-1 text-xs text-base-content/50">
         <%= if @saved? do %>
@@ -834,6 +959,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
     {"esc", "Leave the note"},
     {"j / k", "Next / previous trace"},
     {"u", "Next unannotated trace"},
+    {"x", "Pin the selected card as first problem"},
     {"e / E", "Next / previous error card"},
     {"c", "Show or hide system cards"},
     {"o", "Expand or collapse all cards"},
