@@ -20,4 +20,9 @@ defmodule TraceViewer.Importer do
 
   @doc "Label/value pairs for the trace's metadata card."
   @callback metadata_card(Trace.t()) :: [{String.t(), String.t()}]
+
+  @importers %{claude_code: TraceViewer.Importers.ClaudeCode}
+
+  @doc "The importer for a source kind, or nil if that kind has none yet."
+  def for_kind(kind), do: Map.get(@importers, kind)
 end

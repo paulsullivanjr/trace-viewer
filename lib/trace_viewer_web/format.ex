@@ -23,6 +23,23 @@ defmodule TraceViewerWeb.Format do
     "#{d} #{Enum.at(@months, m - 1)}#{year}"
   end
 
+  @doc ~s(e.g. "14:02")
+  def local_clock(nil), do: nil
+
+  def local_clock(%DateTime{} = dt) do
+    {_date, {h, min, _s}} = local(dt)
+    "#{pad(h)}:#{pad(min)}"
+  end
+
+  @doc ~s(e.g. "25,000")
+  def number(n) when is_integer(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
   defp local(dt) do
     dt
     |> DateTime.to_naive()

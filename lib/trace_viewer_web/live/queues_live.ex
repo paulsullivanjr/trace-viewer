@@ -116,7 +116,13 @@ defmodule TraceViewerWeb.QueuesLive do
             id={id}
             class="rounded-box border border-base-300 bg-base-100 px-4 py-3 transition hover:border-base-content/20 hover:shadow-sm"
           >
-            <p class="font-medium">{row.queue.name}</p>
+            <.link
+              navigate={~p"/queues/#{row.queue}"}
+              class="flex items-center gap-2 font-medium hover:text-primary"
+            >
+              {row.queue.name}
+              <.icon name="hero-chevron-right" class="ml-auto size-4 text-base-content/30" />
+            </.link>
             <p :if={row.queue.description} class="mt-0.5 text-sm text-base-content/70">
               {row.queue.description}
             </p>

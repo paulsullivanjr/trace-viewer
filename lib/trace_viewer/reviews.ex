@@ -99,7 +99,23 @@ defmodule TraceViewer.Reviews do
     )
   end
 
+  @doc "The queue's traces in queue order, each with the reviewer's `verdict`."
+  def list_queue_traces(%Queue{id: queue_id}, reviewer) do
+    Repo.all(
+      from t in Trace,
+        join: i in QueueItem,
+        on: i.trace_id == t.id,
+        left_join: a in Annotation,
+        on: a.trace_id == t.id and a.reviewer == ^(reviewer || ""),
+        where: i.queue_id == ^queue_id,
+        order_by: i.position,
+        select_merge: %{verdict: a.verdict}
+    )
+  end
+
   ## Annotations
+
+  def get_annotation(_trace_id, nil), do: nil
 
   def get_annotation(trace_id, reviewer) do
     Annotation

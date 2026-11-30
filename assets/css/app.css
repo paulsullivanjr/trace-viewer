@@ -103,3 +103,10 @@
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
 /* This file is for your main application CSS */
+
+/* Queue review: system cards are hidden until the toggle removes .hide-system. */
+.hide-system [data-system],
+.hide-system .system-label-hide,
+#trace-view:not(.hide-system) .system-label-show {
+  display: none;
+}

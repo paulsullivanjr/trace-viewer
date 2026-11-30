@@ -259,6 +259,49 @@ defmodule TraceViewer.Traces do
   end
 
   @doc """
+  Turns a trace's flat, seq-ordered events into the nested shape the review screen
+  shows: a list of `%{event, children, report}`.
+
+  A subagent's own events become its `children` (recursively). Its report, the
+  sibling `tool_result` with the same call id, moves into the block as `report`. A
+  first child that only repeats the brief is dropped, since the block shows the brief.
+  """
+  def event_tree(events) do
+    by_parent = Enum.group_by(events, & &1.parent_event_id)
+    level(Map.get(by_parent, nil, []), by_parent)
+  end
+
+  defp level(events, by_parent) do
+    reports =
+      for %{kind: :subagent, call_id: id} <- events, id != nil, into: MapSet.new(), do: id
+
+    {own_reports, shown} =
+      Enum.split_with(events, &(&1.kind == :tool_result and MapSet.member?(reports, &1.call_id)))
+
+    for event <- shown do
+      children = Map.get(by_parent, event.id, [])
+
+      %{
+        event: event,
+        children: children |> drop_brief(event) |> level(by_parent),
+        report:
+          if(event.kind == :subagent and event.call_id,
+            do: Enum.find(own_reports, &(&1.call_id == event.call_id))
+          )
+      }
+    end
+  end
+
+  defp drop_brief([%{kind: :user, content: text} | rest] = children, %{kind: :subagent} = parent) do
+    if squash(text) == squash(parent.content), do: rest, else: children
+  end
+
+  defp drop_brief(children, _parent), do: children
+
+  defp squash(nil), do: ""
+  defp squash(text), do: text |> String.split() |> Enum.join(" ")
+
+  @doc """
   Replaces all of a trace's events in one transaction and updates `event_count`.
 
   An event may give `parent_seq` (the `seq` of an earlier event) to nest under it.

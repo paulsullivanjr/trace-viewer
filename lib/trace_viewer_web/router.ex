@@ -24,6 +24,7 @@ defmodule TraceViewerWeb.Router do
     live_session :default, on_mount: TraceViewerWeb.Reviewer do
       live "/traces", TracesLive
       live "/queues", QueuesLive
+      live "/queues/:id", QueueReviewLive
     end
   end
 

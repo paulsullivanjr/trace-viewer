@@ -658,7 +658,8 @@ defmodule TraceViewerWeb.TracesLive do
 
   attr :verdict, :atom, default: nil
 
-  defp status_mark(assigns) do
+  @doc "The ✔ ✖ – ○ mark for a verdict; also used on the queue review page."
+  def status_mark(assigns) do
     ~H"""
     <span
       data-status={@verdict || "none"}

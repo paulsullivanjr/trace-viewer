@@ -36,6 +36,22 @@ defmodule TraceViewer.ReviewsTest do
     end
   end
 
+  describe "list_queue_traces/2" do
+    test "adds the reviewer's verdict, in queue order" do
+      source = source_fixture()
+      [a, b, c] = for _ <- 1..3, do: trace_fixture(source)
+      {:ok, queue} = Reviews.create_queue(%{name: "Q"})
+      {:ok, 3} = Reviews.add_traces_to_queue(queue, [c.id, a.id, b.id])
+      {:ok, _} = Reviews.save_annotation(a, "ana", %{verdict: :bad})
+      {:ok, _} = Reviews.save_annotation(b, "ben", %{verdict: :good})
+
+      assert Enum.map(Reviews.list_queue_traces(queue, "ana"), &{&1.id, &1.verdict}) ==
+               [{c.id, nil}, {a.id, :bad}, {b.id, nil}]
+
+      assert Enum.map(Reviews.list_queue_traces(queue, nil), & &1.verdict) == [nil, nil, nil]
+    end
+  end
+
   describe "list_queues/1" do
     test "queues for the source plus queues with no source, newest first" do
       source = source_fixture()
