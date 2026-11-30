@@ -9,6 +9,7 @@ defmodule TraceViewer.Reviews.Annotation do
     field :reviewer, :string
     field :verdict, Ecto.Enum, values: [:good, :bad, :skip]
     field :note, :string
+    field :ideal_output, :string
     field :whose, Ecto.Enum, values: @whose
 
     belongs_to :trace, TraceViewer.Traces.Trace
@@ -24,7 +25,7 @@ defmodule TraceViewer.Reviews.Annotation do
   @doc "`trace_id` and `reviewer` are set by the caller, never cast."
   def changeset(annotation, attrs) do
     annotation
-    |> cast(attrs, [:verdict, :note, :whose, :first_problem_event_id])
+    |> cast(attrs, [:verdict, :note, :ideal_output, :whose, :first_problem_event_id])
     |> validate_required([:reviewer])
     |> unique_constraint([:trace_id, :reviewer])
   end

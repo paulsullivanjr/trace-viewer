@@ -472,6 +472,7 @@ defmodule TraceViewerWeb.QueuesLive do
           </.link>
         </div>
       </div>
+      <.export_menu filters={%TraceViewer.Traces.Filters{queue: if(@scope != :all, do: @scope)}} />
     </aside>
     """
   end

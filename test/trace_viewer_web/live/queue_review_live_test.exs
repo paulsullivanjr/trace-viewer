@@ -298,6 +298,28 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
       assert ann(a).whose == :claude_work
     end
 
+    test "the ideal output autosaves and shows again on return", %{conn: conn, queue: q, a: a} do
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+      ideal = "Run mix test, then say \"1 failure\", not \"done\""
+
+      view
+      |> form("#annotation-form", %{"annotation" => %{"ideal_output" => ideal}})
+      |> render_change()
+
+      assert ann(a).ideal_output == ideal
+
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+      assert has_element?(view, "#annotation_ideal_output", "Run mix test")
+    end
+
+    test "review fields use the open / axial coding labels", %{conn: conn, queue: q} do
+      {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+      assert has_element?(view, "#annotation h3", "Pass / Fail")
+      assert has_element?(view, "#annotation h3", "Axial code (failure mode)")
+      assert has_element?(view, "label[for=annotation_note]", "Open code (note)")
+      assert has_element?(view, "label[for=annotation_ideal_output]", "Ideal output")
+    end
+
     test "Back / Next and j / k / u move through the queue",
          %{conn: conn, queue: q, a: a, b: b, c: c} do
       {:ok, _} = Reviews.save_annotation(b, "ana", %{verdict: :good})

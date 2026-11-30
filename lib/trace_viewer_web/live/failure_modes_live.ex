@@ -228,7 +228,7 @@ defmodule TraceViewerWeb.FailureModesLive do
             <.breakdown {assigns} />
             <.trend {assigns} />
           </div>
-          <aside class="lg:sticky lg:top-4 lg:self-start">
+          <aside class="space-y-4 lg:sticky lg:top-4 lg:self-start">
             <.manage_panel :if={@managed} {assigns} />
             <div
               :if={!@managed}
@@ -237,6 +237,7 @@ defmodule TraceViewerWeb.FailureModesLive do
             >
               Pick a mode's name to rename, describe, merge or split it.
             </div>
+            <.export_menu filters={@scope} />
           </aside>
         </div>
       </div>

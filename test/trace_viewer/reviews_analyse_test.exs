@@ -43,6 +43,18 @@ defmodule TraceViewer.ReviewsAnalyseTest do
       assert [{slow.id, 1}, {wrong.id, 1}] == Enum.map(modes, &{&1.mode.id, &1.count})
     end
 
+    test "a tag on a good trace doesn't count, like the Failure modes page", %{
+      traces: [_, _, _, d],
+      slow: slow,
+      wrong: wrong
+    } do
+      {:ok, ann_d} = Reviews.save_annotation(d, "ana", %{})
+      {:ok, _} = Reviews.set_failure_modes(ann_d, [slow.id])
+
+      assert %{modes: modes, no_mode: 1} = Reviews.failure_mode_counts(:all, "ana")
+      assert [{wrong.id, 2}, {slow.id, 1}] == Enum.map(modes, &{&1.mode.id, &1.count})
+    end
+
     test "another reviewer's annotations don't count" do
       assert %{modes: [], no_mode: 1} = Reviews.failure_mode_counts(:all, "ben")
       assert %{modes: [], no_mode: 0} = Reviews.failure_mode_counts(:all, nil)

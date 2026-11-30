@@ -86,6 +86,7 @@ defmodule TraceViewerWeb do
       import Phoenix.HTML
       # Core UI components
       import TraceViewerWeb.CoreComponents
+      import TraceViewerWeb.ExportMenu
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

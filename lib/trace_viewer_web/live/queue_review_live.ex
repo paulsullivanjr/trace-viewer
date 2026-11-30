@@ -115,7 +115,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
     do: {:noreply, save(socket, %{verdict: verdict})}
 
   def handle_event("save", %{"annotation" => params}, socket),
-    do: {:noreply, save(socket, Map.take(params, ["whose", "note"]))}
+    do: {:noreply, save(socket, Map.take(params, ["whose", "note", "ideal_output"]))}
 
   def handle_event("toggle_mode", %{"id" => id}, socket),
     do: {:noreply, toggle_mode(socket, String.to_integer(id))}
@@ -256,7 +256,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
       to_form(
         %{
           "whose" => to_string(annotation && annotation.whose),
-          "note" => annotation && annotation.note
+          "note" => annotation && annotation.note,
+          "ideal_output" => annotation && annotation.ideal_output
         },
         as: :annotation
       )
@@ -464,6 +465,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
               this.pushEvent("pin", { id: card ? card.dataset.eventId : null })
             } else if (e.key === "n") {
               document.getElementById("annotation_note")?.focus()
+            } else if (e.key === "i") {
+              document.getElementById("annotation_ideal_output")?.focus()
             } else if (e.key === "e" || e.key === "E") {
               this.jumpToError(e.key === "e" ? 1 : -1)
             } else if (e.key === "c") {
@@ -764,7 +767,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
     ~H"""
     <div id="annotation" class="space-y-5 rounded-box border border-base-300 bg-base-100 p-4 text-sm">
       <section>
-        <h3 class="mb-2 font-medium">Rate this trace</h3>
+        <h3 class="mb-2 font-medium">Pass / Fail</h3>
         <div class="grid grid-cols-2 gap-2">
           <.verdict_button verdict={:good} current={@verdict} key="g" icon="hero-hand-thumb-up">
             Good
@@ -786,7 +789,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
       </section>
 
       <section>
-        <h3 class="mb-2 font-medium">Failure modes</h3>
+        <h3 class="mb-2 font-medium">Axial code (failure mode)</h3>
         <div id="failure-modes" class="flex flex-wrap gap-1.5">
           <button
             :for={{mode, i} <- Enum.with_index(@failure_modes, 1)}
@@ -826,10 +829,18 @@ defmodule TraceViewerWeb.QueueReviewLive do
         <.input
           type="textarea"
           field={@form[:note]}
-          label="Note  (n)"
+          label="Open code (note)  (n)"
           rows="4"
           phx-debounce="500"
           placeholder="What went wrong, in your words"
+        />
+        <.input
+          type="textarea"
+          field={@form[:ideal_output]}
+          label="Ideal output  (i)"
+          rows="4"
+          phx-debounce="500"
+          placeholder="What a good answer would have said or done"
         />
       </.form>
 
@@ -955,8 +966,9 @@ defmodule TraceViewerWeb.QueueReviewLive do
     {"g / b / s", "Good / bad / skip"},
     {"1 – 9", "Toggle failure mode N"},
     {"w", "Cycle whose problem"},
-    {"n", "Write a note"},
-    {"esc", "Leave the note"},
+    {"n", "Write a note (open code)"},
+    {"i", "Write the ideal output"},
+    {"esc", "Leave the text field"},
     {"j / k", "Next / previous trace"},
     {"u", "Next unannotated trace"},
     {"x", "Pin the selected card as first problem"},

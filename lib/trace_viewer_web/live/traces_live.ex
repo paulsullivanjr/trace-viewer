@@ -652,6 +652,7 @@ defmodule TraceViewerWeb.TracesLive do
               Reset
             </.link>
           </div>
+          <.export_menu :if={@source} filters={@filters} />
         </aside>
       </div>
     </Layouts.app>

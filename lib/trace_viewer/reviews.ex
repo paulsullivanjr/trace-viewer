@@ -380,7 +380,8 @@ defmodule TraceViewer.Reviews do
   ## Analysing results
 
   @doc """
-  Failure-mode counts over the reviewer's annotations in scope (a queue id or `:all`):
+  Failure-mode counts over the reviewer's bad annotations in scope (a queue id or `:all`),
+  the same rule as the Failure modes page:
   `%{modes: [%{mode: mode, count: n}], no_mode: n}`, most first. `no_mode` counts bad
   annotations with no failure mode.
   """
@@ -388,6 +389,7 @@ defmodule TraceViewer.Reviews do
     modes =
       Repo.all(
         from [a] in scoped_annotations(scope, reviewer),
+          where: a.verdict == :bad,
           join: am in "annotation_failure_modes",
           on: am.annotation_id == a.id,
           join: m in FailureMode,

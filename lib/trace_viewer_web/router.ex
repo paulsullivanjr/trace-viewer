@@ -20,6 +20,9 @@ defmodule TraceViewerWeb.Router do
     get "/", PageController, :home
     get "/reviewer", ReviewerController, :edit
     post "/reviewer", ReviewerController, :update
+    get "/export/annotations.csv", ExportController, :annotations
+    get "/export/failure-modes.csv", ExportController, :failure_modes
+    get "/export/traces.jsonl", ExportController, :traces
 
     live_session :default, on_mount: TraceViewerWeb.Reviewer do
       live "/traces", TracesLive
