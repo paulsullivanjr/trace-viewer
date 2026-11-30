@@ -72,4 +72,14 @@ defmodule TraceViewer.Traces.FiltersTest do
     assert params |> Filters.parse() |> Filters.to_params() == params
     assert Filters.to_params(%Filters{source: 1}) == %{"source" => "1"}
   end
+
+  test "failure mode (an id or none) and queue, for click-through from the Queues page" do
+    assert %{mode: 4, queue: 2} = Filters.parse(%{"mode" => "4", "queue" => "2"})
+    assert %{mode: :none, queue: nil} = Filters.parse(%{"mode" => "none", "queue" => "x"})
+    assert %{mode: nil} = Filters.parse(%{"mode" => "bogus"})
+
+    for params <- [%{"source" => "1", "mode" => "4", "queue" => "2"}, %{"mode" => "none"}] do
+      assert params |> Filters.parse() |> Filters.to_params() == params
+    end
+  end
 end

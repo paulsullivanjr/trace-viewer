@@ -3,7 +3,7 @@ defmodule TraceViewer.Traces do
   import Ecto.Query
 
   alias TraceViewer.Repo
-  alias TraceViewer.Reviews.Annotation
+  alias TraceViewer.Reviews.{Annotation, QueueItem}
   alias TraceViewer.Traces.{Event, Filters, Source, Trace}
 
   ## Sources
@@ -147,7 +147,51 @@ defmodule TraceViewer.Traces do
     |> filter_project(filters.project)
     |> filter_dates(filters, now)
     |> filter_flags(filters.flags)
+    |> filter_mode(filters.mode)
+    |> filter_queue(filters.queue)
     |> search(filters.q)
+  end
+
+  # The reviewer's annotation has this failure mode; `:none` is bad with no mode yet.
+  defp filter_mode(query, nil), do: query
+
+  defp filter_mode(query, :none) do
+    where(
+      query,
+      [annotation: a],
+      a.verdict == :bad and
+        not exists(
+          from am in "annotation_failure_modes",
+            where: am.annotation_id == parent_as(:annotation).id,
+            select: 1
+        )
+    )
+  end
+
+  defp filter_mode(query, mode_id) do
+    where(
+      query,
+      [annotation: a],
+      exists(
+        from am in "annotation_failure_modes",
+          where: am.annotation_id == parent_as(:annotation).id and am.failure_mode_id == ^mode_id,
+          select: 1
+      )
+    )
+  end
+
+  defp filter_queue(query, nil), do: query
+
+  defp filter_queue(query, queue_id) do
+    where(
+      query,
+      [t],
+      exists(
+        from i in QueueItem,
+          where: i.queue_id == ^queue_id and i.trace_id == parent_as(:trace).id,
+          select: 1
+      )
+    )
   end
 
   defp filter_status(query, nil), do: query

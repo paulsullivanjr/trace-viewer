@@ -13,7 +13,9 @@ defmodule TraceViewer.Traces.Filters do
             to: nil,
             flags: [],
             sort: :newest,
-            q: nil
+            q: nil,
+            mode: nil,
+            queue: nil
 
   @statuses %{
     "annotated" => :annotated,
@@ -54,7 +56,9 @@ defmodule TraceViewer.Traces.Filters do
         |> Enum.map(&@flags[&1])
         |> Enum.reject(&is_nil/1),
       sort: @sorts[params["sort"]] || :newest,
-      q: text(params["q"])
+      q: text(params["q"]),
+      mode: if(params["mode"] == "none", do: :none, else: integer(params["mode"])),
+      queue: integer(params["queue"])
     }
   end
 
@@ -69,7 +73,9 @@ defmodule TraceViewer.Traces.Filters do
       "to" => f.to && Date.to_iso8601(f.to),
       "flags" => if(f.flags != [], do: Enum.map_join(f.flags, ",", &key(@flags, &1))),
       "sort" => if(f.sort != :newest, do: key(@sorts, f.sort)),
-      "q" => f.q
+      "q" => f.q,
+      "mode" => f.mode && to_string(f.mode),
+      "queue" => f.queue && to_string(f.queue)
     }
     |> Map.reject(fn {_k, v} -> is_nil(v) end)
   end

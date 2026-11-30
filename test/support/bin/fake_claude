@@ -1,0 +1,9 @@
+#!/bin/sh
+# A fake `claude` CLI for tests, called as `fake_claude -p <prompt>`.
+# Puts every note id from the prompt in one group. A note containing FAIL makes it exit 1.
+prompt="$2"
+case "$prompt" in
+  *FAIL*) echo "fake claude failed" >&2; exit 1 ;;
+esac
+ids=$(printf '%s\n' "$prompt" | sed -n 's/^\[\([0-9]*\)\].*/\1/p' | paste -sd, -)
+printf 'Here are the groups:\n```json\n[{"name": "vague brief", "definition": "The task was unclear.", "annotation_ids": [%s]}]\n```\n' "$ids"

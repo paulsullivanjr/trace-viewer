@@ -99,6 +99,32 @@ defmodule TraceViewer.Traces.ListingTest do
       assert titles(list(s, %{"flags" => "correction"})) == ["both", "correction"]
       assert titles(list(s, %{"flags" => "correction,tool_error"})) == ["both"]
     end
+
+    test "failure mode: the reviewer's annotation has it; none means bad with no mode", %{
+      source: s
+    } do
+      tagged = trace(s, %{title: "tagged", started_at: days_ago(1)})
+      untagged = trace(s, %{title: "untagged", started_at: days_ago(2)})
+      good = trace(s, %{title: "good", started_at: days_ago(3)})
+      {:ok, mode} = Reviews.create_failure_mode(%{name: "slow"})
+      {:ok, a} = Reviews.save_annotation(tagged, "ana", %{verdict: :bad})
+      {:ok, _} = Reviews.set_failure_modes(a, [mode.id])
+      {:ok, _} = Reviews.save_annotation(untagged, "ana", %{verdict: :bad})
+      {:ok, _} = Reviews.save_annotation(good, "ana", %{verdict: :good})
+
+      assert titles(list(s, %{"mode" => to_string(mode.id)})) == ["tagged"]
+      assert titles(list(s, %{"mode" => to_string(mode.id)}, reviewer: "ben")) == []
+      assert titles(list(s, %{"mode" => "none"})) == ["untagged"]
+    end
+
+    test "queue: only traces in it", %{source: s} do
+      inside = trace(s, %{title: "inside", started_at: days_ago(1)})
+      trace(s, %{title: "outside", started_at: days_ago(2)})
+      {:ok, queue} = Reviews.create_queue(%{name: "Q"})
+      {:ok, 1} = Reviews.add_traces_to_queue(queue, [inside.id])
+
+      assert titles(list(s, %{"queue" => to_string(queue.id)})) == ["inside"]
+    end
   end
 
   describe "list_traces/3 search" do

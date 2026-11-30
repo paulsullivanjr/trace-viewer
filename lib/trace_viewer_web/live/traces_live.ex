@@ -53,13 +53,16 @@ defmodule TraceViewerWeb.TracesLive do
   def handle_params(params, _uri, socket) do
     filters = Filters.parse(params)
     source = Enum.find(socket.assigns.sources, &(&1.id == filters.source))
-    filters = if source, do: filters, else: %Filters{}
+    # With no source yet, keep only the click-through filters from the Queues page.
+    filters =
+      if source, do: filters, else: %Filters{mode: filters.mode, queue: filters.queue}
 
     socket =
       assign(socket,
         filters: filters,
         source: source,
         return_to: traces_path(filters),
+        scope_chips: scope_chips(filters),
         form: to_form(form_params(filters), as: :filters),
         # A new filter means a new list: drop a selection you can no longer see.
         selected: MapSet.new(),
@@ -192,6 +195,9 @@ defmodule TraceViewerWeb.TracesLive do
     {:noreply, patch(socket, changes)}
   end
 
+  def handle_event("clear", %{"key" => key}, socket) when key in ["mode", "queue"],
+    do: {:noreply, patch(socket, %{key => nil})}
+
   def handle_event("filter", %{"filters" => changes}, socket) do
     {:noreply, patch(socket, Map.take(changes, ~w(project sort from to)))}
   end
@@ -267,6 +273,22 @@ defmodule TraceViewerWeb.TracesLive do
   end
 
   defp traces_path(%Filters{} = filters), do: ~p"/traces?#{Filters.to_params(filters)}"
+
+  # Labels for the failure-mode and queue filters set by the Queues page.
+  defp scope_chips(%Filters{mode: mode, queue: queue}) do
+    mode_label =
+      case mode do
+        nil -> nil
+        :none -> "Bad, no failure mode yet"
+        id -> "Failure mode: #{name_or_id(Reviews.get_failure_mode(id), id)}"
+      end
+
+    queue_label = queue && "Queue: #{name_or_id(Reviews.get_queue(queue), queue)}"
+    for {key, label} <- [mode: mode_label, queue: queue_label], label, do: {key, label}
+  end
+
+  defp name_or_id(nil, id), do: "##{id}"
+  defp name_or_id(%{name: name}, _id), do: name
 
   defp form_params(filters) do
     %{
@@ -447,7 +469,9 @@ defmodule TraceViewerWeb.TracesLive do
               <.link
                 :for={source <- @sources}
                 id={"source-#{source.id}"}
-                patch={~p"/traces?#{%{"source" => source.id}}"}
+                patch={
+                  traces_path(%Filters{source: source.id, mode: @filters.mode, queue: @filters.queue})
+                }
                 class={[
                   "flex items-center justify-center gap-2 rounded-field border px-3 py-2 text-sm transition",
                   if(@source && @source.id == source.id,
@@ -480,6 +504,26 @@ defmodule TraceViewerWeb.TracesLive do
                   Importing…
               <% end %>
             </button>
+          </div>
+
+          <div :if={@scope_chips != []} id="scope-chips" class="space-y-1.5">
+            <div
+              :for={{key, label} <- @scope_chips}
+              id={"scope-#{key}"}
+              class="flex items-center gap-2 rounded-field border border-base-300 bg-base-200/60 px-3 py-1.5 text-sm"
+            >
+              <span class="truncate">{label}</span>
+              <button
+                type="button"
+                id={"clear-#{key}"}
+                phx-click="clear"
+                phx-value-key={key}
+                aria-label={"Clear #{key} filter"}
+                class="ml-auto cursor-pointer rounded text-base-content/50 transition hover:text-base-content"
+              >
+                <.icon name="hero-x-mark" class="size-4" />
+              </button>
+            </div>
           </div>
 
           <div :if={@source} class="space-y-5">

@@ -66,6 +66,10 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+# The categorise step's model call. Unset: ClaudeCli when `claude` is on the PATH,
+# else Manual (the page shows the prompt and you paste Claude's JSON answer back).
+# config :trace_viewer, :categoriser_backend, TraceViewer.Categoriser.Manual
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"

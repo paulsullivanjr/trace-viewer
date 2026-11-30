@@ -43,3 +43,7 @@ config :phoenix,
 # Reviewer name when the browser hasn't chosen one. Normally read from
 # `git config user.name`; fixed to nil in tests so they don't depend on the machine.
 config :trace_viewer, :default_reviewer, nil
+
+# The categorise step calls a fake `claude` in tests, never the real one.
+config :trace_viewer, :claude_cmd, Path.expand("../test/support/bin/fake_claude", __DIR__)
+config :trace_viewer, :categoriser_backend, TraceViewer.Categoriser.ClaudeCli

@@ -50,6 +50,7 @@ defmodule TraceViewer.Reviews do
   end
 
   def get_queue!(id), do: Repo.get!(Queue, id)
+  def get_queue(id), do: Repo.get(Queue, id)
 
   @doc "A changeset for the new-queue form."
   def change_queue(attrs \\ %{}), do: Queue.changeset(%Queue{}, attrs)
@@ -208,6 +209,8 @@ defmodule TraceViewer.Reviews do
     Repo.all(from m in FailureMode, where: is_nil(m.merged_into_id), order_by: m.name)
   end
 
+  def get_failure_mode(id), do: Repo.get(FailureMode, id)
+
   def create_failure_mode(attrs) do
     %FailureMode{} |> FailureMode.changeset(attrs) |> Repo.insert()
   end
@@ -225,5 +228,136 @@ defmodule TraceViewer.Reviews do
     %CategorisationSuggestion{categorisation_id: id}
     |> CategorisationSuggestion.changeset(attrs)
     |> Repo.insert()
+  end
+
+  def update_categorisation(%Categorisation{} = run, attrs) do
+    run |> Categorisation.changeset(attrs) |> Repo.update()
+  end
+
+  @doc """
+  The last finished run for a scope (a queue id or `:all`), with only the suggestions
+  not yet accepted or rejected. Nil if there is no run.
+  """
+  def latest_categorisation(scope) do
+    open = from s in CategorisationSuggestion, where: is_nil(s.accepted), order_by: s.id
+
+    from(c in Categorisation, where: c.status == :done, order_by: [desc: c.id], limit: 1)
+    |> where_scope(scope)
+    |> Repo.one()
+    |> Repo.preload(suggestions: open)
+  end
+
+  defp where_scope(query, :all), do: where(query, [c], is_nil(c.queue_id))
+  defp where_scope(query, queue_id), do: where(query, [c], c.queue_id == ^queue_id)
+
+  @doc """
+  Accepts a suggestion as a failure mode called `name` (an existing mode with that
+  name is reused) and tags it on the suggestion's annotations, keeping their other tags.
+  """
+  def accept_suggestion(%CategorisationSuggestion{} = s, name) do
+    name = String.trim(name || "")
+
+    Repo.transact(fn ->
+      with {:ok, mode} <- find_or_create_mode(name, s.definition),
+           {:ok, _} <- s |> Ecto.Changeset.change(accepted: true, name: name) |> Repo.update() do
+        rows = Enum.map(s.annotation_ids, &%{annotation_id: &1, failure_mode_id: mode.id})
+        Repo.insert_all("annotation_failure_modes", rows, on_conflict: :nothing)
+        {:ok, mode}
+      end
+    end)
+  end
+
+  defp find_or_create_mode("", _definition), do: {:error, :blank_name}
+
+  defp find_or_create_mode(name, definition) do
+    case Repo.get_by(FailureMode, name: name) do
+      nil -> create_failure_mode(%{name: name, description: definition})
+      mode -> {:ok, mode}
+    end
+  end
+
+  def reject_suggestion(%CategorisationSuggestion{} = s) do
+    s |> Ecto.Changeset.change(accepted: false) |> Repo.update()
+  end
+
+  @doc "Moves `from`'s annotations into `into` and rejects `from`. Nothing is tagged yet."
+  def merge_suggestions(%CategorisationSuggestion{} = from, %CategorisationSuggestion{} = into) do
+    Repo.transact(fn ->
+      with {:ok, _} <- reject_suggestion(from) do
+        into
+        |> Ecto.Changeset.change(
+          annotation_ids: Enum.uniq(into.annotation_ids ++ from.annotation_ids)
+        )
+        |> Repo.update()
+      end
+    end)
+  end
+
+  def get_suggestion!(id), do: Repo.get!(CategorisationSuggestion, id)
+
+  ## Analysing results
+
+  @doc """
+  Failure-mode counts over the reviewer's annotations in scope (a queue id or `:all`):
+  `%{modes: [%{mode: mode, count: n}], no_mode: n}`, most first. `no_mode` counts bad
+  annotations with no failure mode.
+  """
+  def failure_mode_counts(scope, reviewer) do
+    modes =
+      Repo.all(
+        from [a] in scoped_annotations(scope, reviewer),
+          join: am in "annotation_failure_modes",
+          on: am.annotation_id == a.id,
+          join: m in FailureMode,
+          on: m.id == am.failure_mode_id and is_nil(m.merged_into_id),
+          group_by: m.id,
+          order_by: [desc: count(a.id), asc: m.name],
+          select: %{mode: m, count: count(a.id)}
+      )
+
+    no_mode =
+      Repo.aggregate(
+        from([a] in scoped_annotations(scope, reviewer),
+          where:
+            a.verdict == :bad and
+              not exists(
+                from am in "annotation_failure_modes",
+                  where: am.annotation_id == parent_as(:annotation).id,
+                  select: 1
+              )
+        ),
+        :count
+      )
+
+    %{modes: modes, no_mode: no_mode}
+  end
+
+  @doc "`[{annotation_id, note}]` for the reviewer's bad annotations in scope with a note."
+  def bad_notes(scope, reviewer) do
+    Repo.all(
+      from [a] in scoped_annotations(scope, reviewer),
+        where: a.verdict == :bad and fragment("btrim(coalesce(?, '')) <> ''", a.note),
+        order_by: a.id,
+        select: {a.id, a.note}
+    )
+  end
+
+  defp scoped_annotations(scope, reviewer) do
+    query = from a in Annotation, as: :annotation, where: a.reviewer == ^(reviewer || "")
+
+    case scope do
+      :all ->
+        query
+
+      queue_id ->
+        where(
+          query,
+          [a],
+          exists(
+            from i in QueueItem,
+              where: i.queue_id == ^queue_id and i.trace_id == parent_as(:annotation).trace_id
+          )
+        )
+    end
   end
 end
