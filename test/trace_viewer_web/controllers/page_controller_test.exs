@@ -1,8 +1,7 @@
 defmodule TraceViewerWeb.PageControllerTest do
   use TraceViewerWeb.ConnCase
 
-  test "GET /", %{conn: conn} do
-    conn = get(conn, ~p"/")
-    assert html_response(conn, 200) =~ "Peace of mind from prototype to production"
+  test "GET / goes to the Traces page until there is a Home screen", %{conn: conn} do
+    assert redirected_to(get(conn, ~p"/")) == ~p"/traces"
   end
 end

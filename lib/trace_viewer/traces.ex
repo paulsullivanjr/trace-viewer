@@ -3,7 +3,8 @@ defmodule TraceViewer.Traces do
   import Ecto.Query
 
   alias TraceViewer.Repo
-  alias TraceViewer.Traces.{Event, Source, Trace}
+  alias TraceViewer.Reviews.Annotation
+  alias TraceViewer.Traces.{Event, Filters, Source, Trace}
 
   ## Sources
 
@@ -56,6 +57,199 @@ defmodule TraceViewer.Traces do
         {:ok, get_trace!(trace.id)}
       end
     end)
+  end
+
+  ## Listing (the Traces page)
+
+  @sorts %{
+    newest: {:started_at, :desc},
+    oldest: {:started_at, :asc},
+    longest: {:duration_ms, :desc},
+    costliest: {:cost_usd, :desc}
+  }
+
+  @doc """
+  One page of traces for the filters (which must have a source), with the reviewer's
+  verdict on each. Returns `{traces, next_cursor}`; the cursor is nil on the last page.
+
+  Keyset pagination on (sort value, id); traces missing the sort value come last.
+  Options: `:limit` (50), `:cursor`, `:now` (for the 7/30-day filters).
+  """
+  def list_traces(%Filters{source: source_id} = filters, reviewer, opts \\ [])
+      when is_integer(source_id) do
+    limit = Keyword.get(opts, :limit, 50)
+    {field, dir} = @sorts[filters.sort]
+
+    rows =
+      filters
+      |> filtered(reviewer, opts)
+      |> after_cursor(field, dir, opts[:cursor])
+      |> order_by(^order(field, dir))
+      |> limit(^(limit + 1))
+      |> select_merge([annotation: a], %{verdict: a.verdict})
+      |> Repo.all()
+
+    case Enum.split(rows, limit) do
+      {page, []} -> {page, nil}
+      {page, _more} -> {page, cursor(List.last(page), field)}
+    end
+  end
+
+  @doc "Counts for the header badges, under the same filters as `list_traces/3`."
+  def trace_stats(%Filters{source: source_id} = filters, reviewer, opts \\ [])
+      when is_integer(source_id) do
+    filters
+    |> filtered(reviewer, opts)
+    |> select([t, annotation: a], %{
+      total: count(t.id),
+      annotated: count(a.verdict),
+      good: filter(count(t.id), a.verdict == ^:good),
+      bad: filter(count(t.id), a.verdict == ^:bad)
+    })
+    |> Repo.one()
+  end
+
+  @doc "Every trace id matching the filters (all pages), in list order, for \"Select all\"."
+  def list_trace_ids(%Filters{source: source_id} = filters, reviewer, opts \\ [])
+      when is_integer(source_id) do
+    {field, dir} = @sorts[filters.sort]
+
+    filters
+    |> filtered(reviewer, opts)
+    |> order_by(^order(field, dir))
+    |> select([t], t.id)
+    |> Repo.all()
+  end
+
+  @doc "The source's distinct project names, for the Project filter."
+  def list_projects(source_id) do
+    Repo.all(
+      from t in Trace,
+        where: t.source_id == ^source_id and not is_nil(t.project),
+        distinct: true,
+        order_by: t.project,
+        select: t.project
+    )
+  end
+
+  defp filtered(filters, reviewer, opts) do
+    now = Keyword.get(opts, :now) || DateTime.utc_now()
+
+    # No reviewer name yet: match no annotations (names are never empty).
+    from(t in Trace,
+      as: :trace,
+      left_join: a in Annotation,
+      as: :annotation,
+      on: a.trace_id == t.id and a.reviewer == ^(reviewer || ""),
+      where: t.source_id == ^filters.source
+    )
+    |> filter_status(filters.status)
+    |> filter_project(filters.project)
+    |> filter_dates(filters, now)
+    |> filter_flags(filters.flags)
+    |> search(filters.q)
+  end
+
+  defp filter_status(query, nil), do: query
+  defp filter_status(query, :annotated), do: where(query, [annotation: a], not is_nil(a.verdict))
+  defp filter_status(query, :unannotated), do: where(query, [annotation: a], is_nil(a.verdict))
+  defp filter_status(query, verdict), do: where(query, [annotation: a], a.verdict == ^verdict)
+
+  defp filter_project(query, nil), do: query
+  defp filter_project(query, project), do: where(query, [t], t.project == ^project)
+
+  defp filter_dates(query, %{dates: :d7}, now), do: since(query, DateTime.add(now, -7, :day))
+  defp filter_dates(query, %{dates: :d30}, now), do: since(query, DateTime.add(now, -30, :day))
+
+  defp filter_dates(query, %{dates: :custom, from: from, to: to}, _now) do
+    query = if from, do: since(query, local_midnight(from)), else: query
+    if to, do: where(query, [t], t.started_at < ^local_midnight(Date.add(to, 1))), else: query
+  end
+
+  defp filter_dates(query, _filters, _now), do: query
+
+  defp since(query, time), do: where(query, [t], t.started_at >= ^time)
+
+  # Custom dates are days in the machine's local time, like the times shown on the page.
+  defp local_midnight(date) do
+    case :calendar.local_time_to_universal_time_dst({Date.to_erl(date), {0, 0, 0}}) do
+      [utc | _] -> utc |> NaiveDateTime.from_erl!() |> DateTime.from_naive!("Etc/UTC")
+      [] -> DateTime.new!(date, ~T[00:00:00])
+    end
+  end
+
+  # Every chosen flag must be present.
+  defp filter_flags(query, []), do: query
+
+  defp filter_flags(query, flags) do
+    where(query, [t], fragment("? @> ?::varchar[]", t.flags, ^Enum.map(flags, &Atom.to_string/1)))
+  end
+
+  # Title, any reviewer's note, or event content. The expressions match the GIN indexes.
+  defp search(query, nil), do: query
+
+  defp search(query, q) do
+    notes =
+      from a in Annotation,
+        where:
+          a.trace_id == parent_as(:trace).id and
+            fragment(
+              "to_tsvector('english', coalesce(?, '')) @@ websearch_to_tsquery('english', ?)",
+              a.note,
+              ^q
+            )
+
+    events =
+      from e in Event,
+        where:
+          e.trace_id == parent_as(:trace).id and
+            fragment(
+              "to_tsvector('english', left(coalesce(?, ''), 100000)) @@ websearch_to_tsquery('english', ?)",
+              e.content,
+              ^q
+            )
+
+    where(
+      query,
+      [t],
+      fragment(
+        "to_tsvector('english', coalesce(?, '')) @@ websearch_to_tsquery('english', ?)",
+        t.title,
+        ^q
+      ) or exists(subquery(notes)) or exists(subquery(events))
+    )
+  end
+
+  defp order(field, :desc), do: [desc_nulls_last: field, desc: :id]
+  defp order(field, :asc), do: [asc_nulls_last: field, asc: :id]
+
+  defp cursor(trace, field), do: {Map.fetch!(trace, field), trace.id}
+
+  defp after_cursor(query, _field, _dir, nil), do: query
+
+  # Rows without a value sort last, so from a nil cursor only other nil rows remain.
+  defp after_cursor(query, field, :desc, {nil, id}),
+    do: where(query, [t], is_nil(field(t, ^field)) and t.id < ^id)
+
+  defp after_cursor(query, field, :asc, {nil, id}),
+    do: where(query, [t], is_nil(field(t, ^field)) and t.id > ^id)
+
+  defp after_cursor(query, field, :desc, {value, id}) do
+    where(
+      query,
+      [t],
+      field(t, ^field) < ^value or (field(t, ^field) == ^value and t.id < ^id) or
+        is_nil(field(t, ^field))
+    )
+  end
+
+  defp after_cursor(query, field, :asc, {value, id}) do
+    where(
+      query,
+      [t],
+      field(t, ^field) > ^value or (field(t, ^field) == ^value and t.id > ^id) or
+        is_nil(field(t, ^field))
+    )
   end
 
   ## Events

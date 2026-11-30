@@ -27,49 +27,78 @@ defmodule TraceViewerWeb.Layouts do
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
-  attr :current_scope, :map,
-    default: nil,
-    doc: "the current [scope](https://phoenix.hexdocs.pm/scopes.html)"
+  attr :reviewer, :string, default: nil, doc: "who is reviewing (nil until set)"
+  attr :return_to, :string, default: "/traces", doc: "where to come back to after changing name"
+  attr :active, :atom, default: nil, doc: "the current section, highlighted in the top bar"
 
   slot :inner_block, required: true
 
   def app(assigns) do
     ~H"""
-    <header class="navbar px-4 sm:px-6 lg:px-8">
-      <div class="flex-1">
-        <a href="/" class="flex-1 flex w-fit items-center gap-2">
-          <img src={~p"/images/logo.svg"} width="36" />
-          <span class="text-sm font-semibold">v{Application.spec(:phoenix, :vsn)}</span>
-        </a>
-      </div>
-      <div class="flex-none">
-        <ul class="flex px-1 space-x-4 items-center">
-          <li>
-            <a href="https://phoenixframework.org/" class="btn btn-ghost">Website</a>
-          </li>
-          <li>
-            <a href="https://github.com/phoenixframework/phoenix" class="btn btn-ghost">GitHub</a>
-          </li>
-          <li>
-            <.theme_toggle />
-          </li>
-          <li>
-            <a href="https://phoenix.hexdocs.pm/overview.html" class="btn btn-primary">
-              Get Started <span aria-hidden="true">&rarr;</span>
-            </a>
+    <header class="bg-neutral text-neutral-content">
+      <nav class="mx-auto flex max-w-screen-2xl items-center gap-6 px-4 py-3 sm:px-6">
+        <.link navigate={~p"/traces"} class="text-lg font-semibold tracking-tight">
+          Trace viewer
+        </.link>
+        <ul class="flex items-center gap-5 text-sm">
+          <li :for={{label, section, path} <- nav_items()}>
+            <.link
+              :if={path}
+              navigate={path}
+              class={[
+                "transition-colors hover:text-neutral-content",
+                if(@active == section,
+                  do: "font-medium text-neutral-content",
+                  else: "text-neutral-content/60"
+                )
+              ]}
+            >
+              {label}
+            </.link>
+            <span :if={!path} class="cursor-default text-neutral-content/30" title="Coming soon">
+              {label}
+            </span>
           </li>
         </ul>
-      </div>
+        <div class="ml-auto flex items-center gap-4 text-sm">
+          <span :if={@reviewer} id="reviewer-name" class="text-neutral-content/70">
+            Reviewing as <span class="font-medium text-neutral-content">{@reviewer}</span>
+            ·
+            <.link
+              href={~p"/reviewer?#{[return_to: @return_to]}"}
+              class="underline-offset-2 hover:underline"
+            >change</.link>
+          </span>
+          <.link
+            :if={!@reviewer}
+            id="set-reviewer"
+            href={~p"/reviewer?#{[return_to: @return_to]}"}
+            class="rounded-field bg-warning px-2 py-1 font-medium text-warning-content transition hover:brightness-110"
+          >
+            Set your name
+          </.link>
+          <.theme_toggle />
+        </div>
+      </nav>
     </header>
 
-    <main class="px-4 py-20 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-2xl space-y-4">
-        {render_slot(@inner_block)}
-      </div>
+    <main class="mx-auto max-w-screen-2xl px-4 py-6 sm:px-6">
+      {render_slot(@inner_block)}
     </main>
 
     <.flash_group flash={@flash} />
     """
+  end
+
+  # {label, section, path}; a nil path is a section that isn't built yet.
+  defp nav_items do
+    [
+      {"Home", :home, nil},
+      {"Traces", :traces, ~p"/traces"},
+      {"Queues", :queues, ~p"/queues"},
+      {"Failure modes", :failure_modes, nil},
+      {"Import", :import, nil}
+    ]
   end
 
   @doc """

@@ -36,6 +36,60 @@ defmodule TraceViewer.ReviewsTest do
     end
   end
 
+  describe "list_queues/1" do
+    test "queues for the source plus queues with no source, newest first" do
+      source = source_fixture()
+      other = source_fixture(%{root_path: "/other"})
+      {:ok, mine} = Reviews.create_queue(%{name: "Mine", source_id: source.id})
+      {:ok, any} = Reviews.create_queue(%{name: "Any source"})
+      {:ok, _} = Reviews.create_queue(%{name: "Theirs", source_id: other.id})
+      {:ok, 1} = Reviews.add_traces_to_queue(mine, [trace_fixture(source).id])
+
+      assert Enum.map(Reviews.list_queues(source.id), & &1.id) |> Enum.sort() ==
+               Enum.sort([mine.id, any.id])
+    end
+  end
+
+  describe "list_queues_with_counts/1" do
+    test "size, the reviewer's annotated and bad counts per queue" do
+      source = source_fixture()
+      [a, b, c, d] = for _ <- 1..4, do: trace_fixture(source)
+      {:ok, q1} = Reviews.create_queue(%{name: "Q1"})
+      {:ok, q2} = Reviews.create_queue(%{name: "Q2"})
+      {:ok, _empty} = Reviews.create_queue(%{name: "Empty"})
+      {:ok, 4} = Reviews.add_traces_to_queue(q1, [a.id, b.id, c.id, d.id])
+      {:ok, 1} = Reviews.add_traces_to_queue(q2, [a.id])
+
+      {:ok, _} = Reviews.save_annotation(a, "ana", %{verdict: :bad})
+      {:ok, _} = Reviews.save_annotation(b, "ana", %{verdict: :good})
+      {:ok, _} = Reviews.save_annotation(c, "ana", %{note: "no verdict yet"})
+      {:ok, _} = Reviews.save_annotation(d, "ben", %{verdict: :bad})
+
+      counts =
+        Map.new(Reviews.list_queues_with_counts("ana"), &{&1.queue.name, Map.delete(&1, :queue)})
+
+      assert counts["Q1"] == %{total: 4, annotated: 2, bad: 1}
+      assert counts["Q2"] == %{total: 1, annotated: 1, bad: 1}
+      assert counts["Empty"] == %{total: 0, annotated: 0, bad: 0}
+
+      ben =
+        Map.new(Reviews.list_queues_with_counts("ben"), &{&1.queue.name, Map.delete(&1, :queue)})
+
+      assert ben["Q1"] == %{total: 4, annotated: 1, bad: 1}
+      assert Enum.all?(Reviews.list_queues_with_counts(nil), &(&1.annotated == 0))
+    end
+
+    test "most recently updated first" do
+      {:ok, old} = Reviews.create_queue(%{name: "Old"})
+      {:ok, _new} = Reviews.create_queue(%{name: "New"})
+      {:ok, 1} = Reviews.add_traces_to_queue(old, [trace_fixture().id])
+      old |> Ecto.Changeset.change(updated_at: ~U[2030-01-01 00:00:00Z]) |> Repo.update!()
+
+      assert [%{queue: %{name: "Old"}}, %{queue: %{name: "New"}}] =
+               Reviews.list_queues_with_counts("ana")
+    end
+  end
+
   describe "annotations" do
     test "save_annotation/3 creates, then updates the same row" do
       trace = trace_fixture()

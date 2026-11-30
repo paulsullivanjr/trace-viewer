@@ -1,7 +1,6 @@
 defmodule TraceViewerWeb.PageController do
   use TraceViewerWeb, :controller
 
-  def home(conn, _params) do
-    render(conn, :home)
-  end
+  # There is no Home screen yet; the Traces page is the start.
+  def home(conn, _params), do: redirect(conn, to: ~p"/traces")
 end

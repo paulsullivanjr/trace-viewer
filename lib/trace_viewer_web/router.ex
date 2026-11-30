@@ -18,6 +18,13 @@ defmodule TraceViewerWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
+    get "/reviewer", ReviewerController, :edit
+    post "/reviewer", ReviewerController, :update
+
+    live_session :default, on_mount: TraceViewerWeb.Reviewer do
+      live "/traces", TracesLive
+      live "/queues", QueuesLive
+    end
   end
 
   # Other scopes may use custom stacks.

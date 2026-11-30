@@ -25,6 +25,8 @@ defmodule TraceViewer.Traces.Trace do
     field :metadata, :map, default: %{}
     field :flags, {:array, Ecto.Enum}, values: @flags, default: []
     field :event_count, :integer, default: 0
+    # The current reviewer's verdict, filled in by Traces.list_traces/3 for the status mark.
+    field :verdict, Ecto.Enum, values: [:good, :bad, :skip], virtual: true
 
     belongs_to :source, TraceViewer.Traces.Source
     has_many :events, TraceViewer.Traces.Event

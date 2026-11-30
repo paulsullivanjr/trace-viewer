@@ -18,7 +18,41 @@ defmodule TraceViewer.Reviews do
 
   def list_queues, do: Repo.all(from q in Queue, order_by: [desc: q.updated_at, desc: q.id])
 
+  @doc "Queues a trace from this source can go into: the source's own, plus any with no source."
+  def list_queues(source_id) do
+    Repo.all(
+      from q in Queue,
+        where: q.source_id == ^source_id or is_nil(q.source_id),
+        order_by: [desc: q.updated_at, desc: q.id]
+    )
+  end
+
+  @doc """
+  Every queue with its size and the reviewer's progress:
+  `%{queue: queue, total: n, annotated: n, bad: n}`, most recently updated first.
+  """
+  def list_queues_with_counts(reviewer) do
+    Repo.all(
+      from q in Queue,
+        left_join: i in QueueItem,
+        on: i.queue_id == q.id,
+        left_join: a in Annotation,
+        on: a.trace_id == i.trace_id and a.reviewer == ^(reviewer || ""),
+        group_by: q.id,
+        order_by: [desc: q.updated_at, desc: q.id],
+        select: %{
+          queue: q,
+          total: count(i.id),
+          annotated: count(a.verdict),
+          bad: filter(count(a.id), a.verdict == ^:bad)
+        }
+    )
+  end
+
   def get_queue!(id), do: Repo.get!(Queue, id)
+
+  @doc "A changeset for the new-queue form."
+  def change_queue(attrs \\ %{}), do: Queue.changeset(%Queue{}, attrs)
 
   def create_queue(attrs) do
     %Queue{} |> Queue.changeset(attrs) |> Repo.insert()
