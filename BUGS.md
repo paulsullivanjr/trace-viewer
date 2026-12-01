@@ -89,6 +89,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 6. `?` hotkey overlay only exists on the review screen
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** minor
 - **Steps:** Press `?` on Traces or on Queues.
 - **Expected:** spec: `?` = hotkey overlay, "everywhere".

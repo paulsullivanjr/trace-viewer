@@ -1072,21 +1072,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
     assigns = assign(assigns, :hotkeys, @hotkeys)
 
     ~H"""
-    <div
-      id="hotkey-overlay"
-      class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4"
-      phx-click={JS.hide(to: "#hotkey-overlay")}
-    >
-      <div class="w-full max-w-sm rounded-box bg-base-100 p-5 shadow-xl">
-        <h2 class="mb-3 font-semibold">Hotkeys</h2>
-        <dl class="space-y-1.5 text-sm">
-          <div :for={{keys, action} <- @hotkeys} class="flex justify-between gap-4">
-            <dt><kbd class="kbd kbd-sm">{keys}</kbd></dt>
-            <dd class="text-base-content/70">{action}</dd>
-          </div>
-        </dl>
-      </div>
-    </div>
+    <TraceViewerWeb.Hotkeys.overlay keys={@hotkeys} />
     """
   end
 end

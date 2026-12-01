@@ -312,6 +312,18 @@ defmodule TraceViewerWeb.TracesLive do
     }
   end
 
+  defp hotkeys do
+    [
+      {"j / k", "Next / previous trace"},
+      {"space", "Select / deselect"},
+      {"enter", "Open"},
+      {"q", "Add selected to a queue"},
+      {"/", "Search"},
+      {"esc", "Leave search, close panels"},
+      {"?", "This list"}
+    ]
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -661,6 +673,8 @@ defmodule TraceViewerWeb.TracesLive do
           <.export_menu :if={@source} filters={@filters} />
         </aside>
       </div>
+
+      <TraceViewerWeb.Hotkeys.overlay keys={hotkeys()} />
     </Layouts.app>
 
     <script :type={Phoenix.LiveView.ColocatedHook} name=".TraceHotkeys">
@@ -671,8 +685,10 @@ defmodule TraceViewerWeb.TracesLive do
           this.onKey = (e) => {
             const t = e.target
             const typing = t.matches("input:not([type=checkbox]), textarea, select") || t.isContentEditable
+            const overlay = document.getElementById("hotkey-overlay")
             if (e.key === "Escape") {
               if (typing) t.blur()
+              this.js().hide(overlay)
               this.pushEvent("close_queue_panel", {})
               return
             }
@@ -695,6 +711,8 @@ defmodule TraceViewerWeb.TracesLive do
               this.pushEvent("open_queue_panel", {})
             } else if (e.key === "/") {
               this.el.querySelector("#trace-search input")?.focus()
+            } else if (e.key === "?") {
+              this.js().toggle(overlay, { display: "flex" })
             } else {
               return
             }
