@@ -100,6 +100,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 7. Queues page has no keyboard navigation (`enter` to open)
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** minor
 - **Steps:** `/queues`, press `j`, then `enter`.
 - **Expected:** spec: `enter` = open, on "traces list, queues".

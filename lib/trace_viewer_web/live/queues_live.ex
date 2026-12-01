@@ -194,9 +194,12 @@ defmodule TraceViewerWeb.QueuesLive do
     ~H"""
     <Layouts.app flash={@flash} reviewer={@reviewer} return_to={~p"/queues"} active={:queues}>
       <div class="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <section>
-          <div class="mb-4 flex items-center justify-between">
+        <section id="queues-page" phx-hook=".QueueHotkeys">
+          <div class="mb-4 flex items-center gap-3">
             <h1 class="text-lg font-semibold">Queues</h1>
+            <span class="ml-auto hidden text-xs text-base-content/50 md:inline">
+              <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>enter</kbd> open · <kbd>?</kbd> keys
+            </span>
             <button
               :if={!@show_form}
               type="button"
@@ -257,7 +260,8 @@ defmodule TraceViewerWeb.QueuesLive do
             <div
               :for={{id, row} <- @streams.queues}
               id={id}
-              class="rounded-box border border-base-300 bg-base-100 px-4 py-3 transition hover:border-base-content/20 hover:shadow-sm"
+              data-queue
+              class="rounded-box border border-base-300 bg-base-100 px-4 py-3 transition hover:border-base-content/20 hover:shadow-sm data-current:border-primary data-current:ring-2 data-current:ring-primary/30"
             >
               <.link
                 navigate={~p"/queues/#{row.queue}"}
@@ -310,7 +314,54 @@ defmodule TraceViewerWeb.QueuesLive do
           traces_link={&traces_link(@scope, @link_source, &1)}
         />
       </div>
+
+      <TraceViewerWeb.Hotkeys.overlay keys={[
+        {"j / k", "Next / previous queue"},
+        {"enter", "Open"},
+        {"?", "This list"}
+      ]} />
     </Layouts.app>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".QueueHotkeys">
+      // j/k move a highlight over the queues, enter opens it, ? shows the keys.
+      // Ignored while typing (except esc).
+      export default {
+        mounted() {
+          this.onKey = (e) => {
+            const t = e.target
+            const typing = t.matches("input, textarea, select") || t.isContentEditable
+            const overlay = document.getElementById("hotkey-overlay")
+            if (e.key === "Escape") {
+              if (typing) t.blur()
+              this.js().hide(overlay)
+              return
+            }
+            if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+
+            const cards = [...this.el.querySelectorAll("#queues > [data-queue]")]
+            const current = cards.findIndex((c) => c.hasAttribute("data-current"))
+
+            if (e.key === "j" || e.key === "k") {
+              if (cards.length === 0) return
+              const next = Math.max(0, Math.min(cards.length - 1, current + (e.key === "j" ? 1 : -1)))
+              cards.forEach((c, i) => c.toggleAttribute("data-current", i === next))
+              cards[next].scrollIntoView({ block: "nearest" })
+            } else if (e.key === "Enter" && current >= 0) {
+              cards[current].querySelector("a").click()
+            } else if (e.key === "?") {
+              this.js().toggle(overlay, { display: "flex" })
+            } else {
+              return
+            }
+            e.preventDefault()
+          }
+          window.addEventListener("keydown", this.onKey)
+        },
+        destroyed() {
+          window.removeEventListener("keydown", this.onKey)
+        }
+      }
+    </script>
     """
   end
 
