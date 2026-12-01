@@ -77,7 +77,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
       source_kind: nil,
       saved?: false,
       shown: 0,
-      more?: false
+      more?: false,
+      full: MapSet.new()
     )
   end
 
@@ -95,7 +96,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
       system_count: Enum.count(events, &(&1.kind == :system)),
       source_kind: kind,
       saved?: false,
-      shown: 0
+      shown: 0,
+      full: MapSet.new()
     )
     |> assign_annotation(annotation)
     |> stream(:nodes, [], reset: true)
@@ -149,6 +151,13 @@ defmodule TraceViewerWeb.QueueReviewLive do
   end
 
   def handle_event("key", %{"key" => key}, socket), do: {:noreply, key(socket, key)}
+
+  # "Show all" on a card whose content was cut.
+  def handle_event("show_all", %{"id" => id}, socket) do
+    id = String.to_integer(id)
+    socket = assign(socket, full: MapSet.put(socket.assigns.full, id))
+    {:noreply, restream(socket, [id])}
+  end
 
   # From a card's pin, the panel's unpin, or `x` on the selected card (id nil if none).
   def handle_event("pin", %{"id" => id}, socket) do
@@ -475,6 +484,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
                 node={node}
                 nested={false}
                 pinned_id={@pinned_id}
+                full={@full}
               />
             </div>
           <% else %>
@@ -608,6 +618,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
   attr :node, :map, required: true
   attr :nested, :boolean, required: true
   attr :pinned_id, :any, required: true
+  attr :full, MapSet, required: true, doc: "ids of cut cards opened with Show all"
 
   defp tree_node(%{node: %{event: %{kind: :subagent}}} = assigns) do
     ~H"""
@@ -634,13 +645,14 @@ defmodule TraceViewerWeb.QueueReviewLive do
         </span>
       </summary>
       <div class="space-y-2 border-l-2 border-secondary/30 pb-3 pl-3 pr-3 ml-4">
-        <.content event={@node.event} lines={6} />
+        <.content event={@node.event} lines={6} full={@node.event.id in @full} />
         <.tree_node
           :for={child <- @node.children}
           id={"event-#{child.event.id}"}
           node={child}
           nested={true}
           pinned_id={@pinned_id}
+          full={@full}
         />
         <.card
           :if={@node.report}
@@ -648,6 +660,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
           event={@node.report}
           label="Report"
           pinned={@pinned_id == @node.report.id}
+          full={@node.report.id in @full}
         />
       </div>
     </details>
@@ -661,6 +674,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
       event={@node.event}
       label={label(@node.event, @nested)}
       pinned={@pinned_id == @node.event.id}
+      full={@node.event.id in @full}
     />
     """
   end
@@ -669,6 +683,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
   attr :event, :map, required: true
   attr :label, :string, required: true
   attr :pinned, :boolean, required: true
+  attr :full, :boolean, required: true
 
   defp card(assigns) do
     ~H"""
@@ -712,7 +727,11 @@ defmodule TraceViewerWeb.QueueReviewLive do
         </span>
       </summary>
       <div class="px-4 pb-3">
-        <.content event={@event} lines={if(@event.kind == :tool_result, do: 3, else: 12)} />
+        <.content
+          event={@event}
+          lines={if(@event.kind == :tool_result, do: 3, else: 12)}
+          full={@full}
+        />
       </div>
     </details>
     """
@@ -755,11 +774,13 @@ defmodule TraceViewerWeb.QueueReviewLive do
 
   attr :event, :map, required: true
   attr :lines, :integer, required: true
+  attr :full, :boolean, required: true
 
-  # Long text is clamped to `lines` with a Show more toggle; past @max_chars it's cut.
+  # Long text is clamped to `lines` with a Show more toggle; past @max_chars it's cut
+  # until Show all is pressed.
   defp content(assigns) do
     text = assigns.event.content || ""
-    shown = String.slice(text, 0, @max_chars)
+    shown = if assigns.full, do: text, else: String.slice(text, 0, @max_chars)
 
     assigns =
       assign(assigns,
@@ -798,7 +819,16 @@ defmodule TraceViewerWeb.QueueReviewLive do
         <span id={"#{@target}-less"} class="hidden">Show less</span>
       </button>
       <p :if={@cut > 0} id={"cut-#{@event.id}"} class="mt-1 text-xs italic text-base-content/50">
-        … {Format.number(@cut)} more characters not shown
+        … {Format.number(@cut)} more characters not shown ·
+        <button
+          type="button"
+          id={"show-all-#{@event.id}"}
+          phx-click="show_all"
+          phx-value-id={@event.id}
+          class="cursor-pointer font-medium not-italic text-primary hover:underline"
+        >
+          Show all
+        </button>
       </p>
     </div>
     """

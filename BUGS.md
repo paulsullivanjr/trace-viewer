@@ -135,6 +135,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 10. Long tool results are cut at 20,000 characters with no way to see the rest
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** minor (principle 1, "all context in one place")
 - **Steps:** Open "Show me the full log of the last test run" (200 KB result), click Show more.
 - **Expected:** The full result is reachable somehow.

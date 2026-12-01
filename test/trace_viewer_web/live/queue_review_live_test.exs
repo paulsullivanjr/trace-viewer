@@ -199,6 +199,20 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
     assert has_element?(view, "#cut-#{event_id(t, 0)}", "5,000 more characters")
   end
 
+  test "Show all loads a cut card's full content", %{conn: conn, source: s, queue: q} do
+    content = String.duplicate("a", 25_000) <> "THE END"
+    t = session(s, "T", [e(0, :tool_result, call_id: "x", content: content)])
+    add(q, [t])
+    {:ok, view, _html} = live(conn, ~p"/queues/#{q.id}")
+    id = event_id(t, 0)
+
+    refute has_element?(view, "#content-#{id}", "THE END")
+    view |> element("#show-all-#{id}") |> render_click()
+
+    assert has_element?(view, "#content-#{id}", "THE END")
+    refute has_element?(view, "#cut-#{id}")
+  end
+
   test "the right column shows your saved annotation", %{conn: conn, source: s, queue: q} do
     a = session(s, "A", [])
     b = session(s, "B", [])
