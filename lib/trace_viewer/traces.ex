@@ -278,29 +278,32 @@ defmodule TraceViewer.Traces do
     where(query, [t], fragment("? @> ?::varchar[]", t.flags, ^Enum.map(flags, &Atom.to_string/1)))
   end
 
-  # Title, any reviewer's note, or event content. The expressions match the GIN indexes.
+  # Title, any reviewer's note, or event content: full-text words (the expressions match
+  # the GIN indexes), or the text anywhere, so identifiers and paths like home_live match.
   defp search(query, nil), do: query
 
   defp search(query, q) do
+    like = "%" <> String.replace(q, ~w(\\ % _), &("\\" <> &1)) <> "%"
+
     notes =
       from a in Annotation,
+        where: a.trace_id == parent_as(:trace).id,
         where:
-          a.trace_id == parent_as(:trace).id and
-            fragment(
-              "to_tsvector('english', coalesce(?, '')) @@ websearch_to_tsquery('english', ?)",
-              a.note,
-              ^q
-            )
+          fragment(
+            "to_tsvector('english', coalesce(?, '')) @@ websearch_to_tsquery('english', ?)",
+            a.note,
+            ^q
+          ) or ilike(a.note, ^like)
 
     events =
       from e in Event,
+        where: e.trace_id == parent_as(:trace).id,
         where:
-          e.trace_id == parent_as(:trace).id and
-            fragment(
-              "to_tsvector('english', left(coalesce(?, ''), 100000)) @@ websearch_to_tsquery('english', ?)",
-              e.content,
-              ^q
-            )
+          fragment(
+            "to_tsvector('english', left(coalesce(?, ''), 100000)) @@ websearch_to_tsquery('english', ?)",
+            e.content,
+            ^q
+          ) or fragment("left(?, 100000) ILIKE ?", e.content, ^like)
 
     where(
       query,
@@ -309,7 +312,7 @@ defmodule TraceViewer.Traces do
         "to_tsvector('english', coalesce(?, '')) @@ websearch_to_tsquery('english', ?)",
         t.title,
         ^q
-      ) or exists(subquery(notes)) or exists(subquery(events))
+      ) or ilike(t.title, ^like) or exists(subquery(notes)) or exists(subquery(events))
     )
   end
 

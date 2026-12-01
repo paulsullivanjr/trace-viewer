@@ -122,6 +122,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 9. Search can't find file names or identifiers
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** minor
 - **Steps:** `/traces?source=1`, search `home_live` (it's in a tool call's `file_path`
   in "Add a counter to the home page").

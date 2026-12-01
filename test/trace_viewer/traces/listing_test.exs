@@ -196,6 +196,21 @@ defmodule TraceViewer.Traces.ListingTest do
       assert titles(list(s, %{"q" => "counter -fix"})) == []
     end
 
+    test "finds identifiers and paths inside text", %{source: s} do
+      t = trace(s, %{title: "Fix the page", started_at: days_ago(1)})
+      trace(s, %{title: "Unrelated", started_at: days_ago(2)})
+
+      {:ok, _} =
+        Traces.replace_events(t, [
+          %{seq: 0, kind: :tool_call, content: "Edit lib/app_web/live/home_live.ex"}
+        ])
+
+      assert titles(list(s, %{"q" => "home_live"})) == ["Fix the page"]
+      assert titles(list(s, %{"q" => "live/home_live.ex"})) == ["Fix the page"]
+      # % and _ are literal, not wildcards.
+      assert titles(list(s, %{"q" => "home%live"})) == []
+    end
+
     test "very long event content is searchable at the start and doesn't break saving",
          %{source: s} do
       t = trace(s, %{title: "big"})
