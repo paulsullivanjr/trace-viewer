@@ -206,7 +206,7 @@ defmodule TraceViewer.Reviews do
 
   @doc "Failure modes that haven't been merged into another."
   def list_failure_modes do
-    Repo.all(from m in FailureMode, where: is_nil(m.merged_into_id), order_by: m.name)
+    Repo.all(from m in FailureMode, where: is_nil(m.merged_into_id), order_by: m.id)
   end
 
   def get_failure_mode(id), do: Repo.get(FailureMode, id)

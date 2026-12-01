@@ -110,6 +110,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 8. Failure-mode key numbers change when modes are added or renamed
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** minor
 - **Steps:** With modes "false success" (`1`) and "wrong tool" (`2`), accept the
   suggestion "did extra work" (or rename any mode).

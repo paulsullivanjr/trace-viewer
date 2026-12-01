@@ -160,6 +160,14 @@ defmodule TraceViewer.ReviewsTest do
       assert %{name: _} = errors_on(changeset)
     end
 
+    test "list_failure_modes/0 keeps creation order, so hotkey numbers don't shift" do
+      {:ok, _} = Reviews.create_failure_mode(%{name: "false success"})
+      {:ok, _} = Reviews.create_failure_mode(%{name: "did extra work"})
+
+      assert Enum.map(Reviews.list_failure_modes(), & &1.name) ==
+               ["false success", "did extra work"]
+    end
+
     test "list_failure_modes/0 hides merged modes" do
       {:ok, keep} = Reviews.create_failure_mode(%{name: "keep"})
       {:ok, gone} = Reviews.create_failure_mode(%{name: "gone"})
