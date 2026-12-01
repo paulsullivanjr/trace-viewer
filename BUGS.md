@@ -146,6 +146,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 11. Metadata card says "Tool errors 0" on a trace flagged with a tool error
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** minor
 - **Steps:** Open "Add flags table with per-env state" (nested-0005).
 - **Expected:** The card agrees with the flag and the red error card inside the subagent.

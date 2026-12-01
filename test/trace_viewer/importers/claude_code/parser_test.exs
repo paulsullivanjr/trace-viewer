@@ -53,6 +53,7 @@ defmodule TraceViewer.Importers.ClaudeCode.ParserTest do
                "corrections" => 0,
                "tool_calls" => 2,
                "tool_errors" => 0,
+               "subagent_tool_errors" => 0,
                "files_edited" => ["lib/shop_web/live/home_live.ex"],
                "subagents" => [],
                "unmatched_subagents" => 0
@@ -183,6 +184,7 @@ defmodule TraceViewer.Importers.ClaudeCode.ParserTest do
       assert t.metadata["your_messages"] == 2
       assert t.metadata["tool_calls"] == 1
       assert t.metadata["tool_errors"] == 0
+      assert t.metadata["subagent_tool_errors"] == 1
       assert t.metadata["subagents"] == ["tests"]
       assert t.metadata["files_edited"] == ["test/flag_state_test.exs"]
       assert t.flags == [:tool_error]

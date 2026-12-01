@@ -106,7 +106,7 @@ defmodule TraceViewer.Importers.ClaudeCodeTest do
       assert card["Git branch"] == "flags-table"
       assert card["Model"] == "claude-opus-5-5"
       assert card["Corrections"] == "0"
-      assert card["Tool errors"] == "0"
+      assert card["Tool errors"] == "0 · 1 in subagents"
       assert card["Files edited"] == "test/flag_state_test.exs"
       assert card["Subagents used"] == "tests"
       assert card["Duration"] =~ "s"

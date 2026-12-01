@@ -100,12 +100,16 @@ defmodule TraceViewer.Importers.ClaudeCode do
       {"Tokens", "#{trace.input_tokens || 0} in / #{trace.output_tokens || 0} out"},
       {"Cost", trace.cost_usd && "$#{Decimal.round(trace.cost_usd, 2)}"},
       {"Corrections", to_string(m["corrections"] || 0)},
-      {"Tool errors", to_string(m["tool_errors"] || 0)},
+      {"Tool errors", tool_errors(m["tool_errors"] || 0, m["subagent_tool_errors"] || 0)},
       {"Files edited", list(m["files_edited"])},
       {"Subagents used", list(m["subagents"])}
     ]
     |> Enum.map(fn {label, value} -> {label, value || "—"} end)
   end
+
+  # The main-session count matches review_sessions.py; subagent errors are shown beside it.
+  defp tool_errors(main, 0), do: to_string(main)
+  defp tool_errors(main, sub), do: "#{main} · #{sub} in subagents"
 
   defp duration(nil), do: nil
   defp duration(ms) when ms < 60_000, do: "#{div(ms, 1000)}s"

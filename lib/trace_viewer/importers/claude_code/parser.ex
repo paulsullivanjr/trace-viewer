@@ -247,6 +247,9 @@ defmodule TraceViewer.Importers.ClaudeCode.Parser do
         "corrections" => corrections,
         "tool_calls" => length(calls),
         "tool_errors" => Enum.count(top, &(&1.kind == :tool_result and &1.is_error)),
+        "subagent_tool_errors" =>
+          Enum.count(parsed, &(&1.kind == :tool_result and &1.is_error)) -
+            Enum.count(top, &(&1.kind == :tool_result and &1.is_error)),
         "files_edited" => files_edited(parsed),
         "subagents" => for(%{kind: :subagent} = c <- calls, uniq: true, do: c.name),
         "unmatched_subagents" => Enum.count(top, &(&1.kind == :subagent and &1.call_id == nil))
