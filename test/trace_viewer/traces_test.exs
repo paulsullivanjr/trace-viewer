@@ -113,6 +113,29 @@ defmodule TraceViewer.TracesTest do
       assert Traces.get_trace!(trace.id).event_count == 1
     end
 
+    test "keeps a pinned first problem on the event with the same seq" do
+      trace = trace_fixture()
+
+      {:ok, _} =
+        Traces.replace_events(trace, [%{seq: 0, kind: :user}, %{seq: 1, kind: :assistant}])
+
+      [_, pinned] = Traces.list_events(trace)
+      {:ok, _} = TraceViewer.Reviews.toggle_first_problem(trace, "me", pinned.id)
+
+      # The session grew by one event (as when it's resumed) and is re-imported.
+      {:ok, 3} =
+        Traces.replace_events(trace, [
+          %{seq: 0, kind: :user},
+          %{seq: 1, kind: :assistant},
+          %{seq: 2, kind: :user}
+        ])
+
+      [_, new_pinned, _] = Traces.list_events(trace)
+
+      assert TraceViewer.Reviews.get_annotation(trace.id, "me").first_problem_event_id ==
+               new_pinned.id
+    end
+
     test "an invalid event rolls back the whole replace" do
       trace = trace_fixture()
       {:ok, _} = Traces.replace_events(trace, [%{seq: 0, kind: :user}])

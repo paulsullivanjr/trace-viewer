@@ -402,6 +402,7 @@ defmodule TraceViewer.Traces do
   """
   def replace_events(%Trace{} = trace, events_attrs) do
     Repo.transact(fn ->
+      pins = pinned_seqs(trace)
       Repo.delete_all(from e in Event, where: e.trace_id == ^trace.id)
 
       result =
@@ -422,8 +423,29 @@ defmodule TraceViewer.Traces do
       with {:ok, ids_by_seq} <- result do
         count = map_size(ids_by_seq)
         Repo.update_all(from(t in Trace, where: t.id == ^trace.id), set: [event_count: count])
+        repin(pins, ids_by_seq)
         {:ok, count}
       end
     end)
+  end
+
+  # A pinned first problem points at an event row, and the rows are replaced. Keep each
+  # pin on the event at the same position (seq); earlier steps don't move when a session grows.
+  defp pinned_seqs(trace) do
+    Repo.all(
+      from a in "annotations",
+        join: e in Event,
+        on: e.id == a.first_problem_event_id,
+        where: e.trace_id == ^trace.id,
+        select: {a.id, e.seq}
+    )
+  end
+
+  defp repin(pins, ids_by_seq) do
+    for {annotation_id, seq} <- pins do
+      Repo.update_all(from(a in "annotations", where: a.id == ^annotation_id),
+        set: [first_problem_event_id: Map.get(ids_by_seq, seq)]
+      )
+    end
   end
 end

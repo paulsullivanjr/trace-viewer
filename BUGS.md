@@ -22,6 +22,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 1. Re-importing a changed session clears its pinned "first problem"
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** major (silent annotation data loss)
 - **Steps:**
   1. Open a queue, click a card on a Claude Code trace, press `x` (pinned "step 3").
