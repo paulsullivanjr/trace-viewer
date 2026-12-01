@@ -27,4 +27,20 @@ defmodule TraceViewerWeb.E2E.AutosaveTest do
     |> assert_has("#annotation_note", value: "Line one\nline two")
     |> assert_has("#annotation_ideal_output", value: "Stop and ask")
   end
+
+  test "a note typed just before a reload is kept", %{conn: conn} do
+    import_fixtures()
+    {:ok, queue} = Reviews.create_queue(%{name: "Autosave"})
+    trace = Repo.get_by!(Trace, external_id: "plain-0001")
+    Reviews.add_traces_to_queue(queue, [trace.id])
+
+    conn
+    |> visit_live(~p"/queues/#{queue.id}?trace=#{trace.id}")
+    |> key("n")
+    |> type("#annotation_note", "reloaded at once")
+    # No esc, no pause: reload while the field still has focus.
+    |> reload_page()
+    |> assert_has("[data-phx-main].phx-connected")
+    |> assert_has("#annotation_note", value: "reloaded at once")
+  end
 end

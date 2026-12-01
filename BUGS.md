@@ -51,6 +51,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 3. A note typed just before reload or closing the tab is lost
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** major (data loss; spec: "every change saves immediately, so nothing is lost")
 - **Steps:** Review screen, press `n`, type a note, reload (or close the tab) within about
   half a second, without pressing `esc` or leaving the field.

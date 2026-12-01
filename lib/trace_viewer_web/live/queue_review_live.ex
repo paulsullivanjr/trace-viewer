@@ -858,7 +858,6 @@ defmodule TraceViewerWeb.QueueReviewLive do
           field={@form[:note]}
           label="Open code (note)  (n)"
           rows="4"
-          phx-debounce="500"
           placeholder="What went wrong, in your words"
         />
         <.input
@@ -866,7 +865,6 @@ defmodule TraceViewerWeb.QueueReviewLive do
           field={@form[:ideal_output]}
           label="Ideal output  (i)"
           rows="4"
-          phx-debounce="500"
           placeholder="What a good answer would have said or done"
         />
       </.form>
