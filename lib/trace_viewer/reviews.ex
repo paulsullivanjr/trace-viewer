@@ -354,9 +354,14 @@ defmodule TraceViewer.Reviews do
   defp find_or_create_mode(name, definition) do
     case Repo.get_by(FailureMode, name: name) do
       nil -> create_failure_mode(%{name: name, description: definition})
+      %{description: blank} = mode when blank in [nil, ""] -> describe(mode, definition)
       mode -> {:ok, mode}
     end
   end
+
+  # An existing mode without a description takes the suggestion's definition.
+  defp describe(mode, definition) when definition in [nil, ""], do: {:ok, mode}
+  defp describe(mode, definition), do: update_failure_mode(mode, %{description: definition})
 
   def reject_suggestion(%CategorisationSuggestion{} = s) do
     s |> Ecto.Changeset.change(accepted: false) |> Repo.update()

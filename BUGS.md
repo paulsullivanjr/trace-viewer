@@ -157,6 +157,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 12. Accepting a suggestion into an existing mode drops its definition
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** minor
 - **Steps:** Categorise, get a suggestion named like an existing mode ("false success",
   with a definition), accept it.

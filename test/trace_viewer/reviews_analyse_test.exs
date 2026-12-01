@@ -121,6 +121,21 @@ defmodule TraceViewer.ReviewsAnalyseTest do
       assert Enum.sort(ids) == Enum.sort([slow.id, wrong.id])
     end
 
+    test "accept into an existing mode without a description gives it the definition", %{
+      s2: s2,
+      slow: slow
+    } do
+      {:ok, slow} = Reviews.update_failure_mode(slow, %{description: nil})
+      assert {:ok, _} = Reviews.accept_suggestion(s2, "slow")
+      assert Repo.reload(slow).description == "Too slow"
+    end
+
+    test "accept into an existing mode keeps its own description", %{s2: s2, slow: slow} do
+      {:ok, slow} = Reviews.update_failure_mode(slow, %{description: "Mine"})
+      assert {:ok, _} = Reviews.accept_suggestion(s2, "slow")
+      assert Repo.reload(slow).description == "Mine"
+    end
+
     test "accept with a blank name fails and changes nothing", %{s1: s1} do
       assert {:error, _} = Reviews.accept_suggestion(s1, " ")
       assert Repo.reload(s1).accepted == nil
