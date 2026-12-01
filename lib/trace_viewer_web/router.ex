@@ -24,7 +24,7 @@ defmodule TraceViewerWeb.Router do
     get "/export/failure-modes.csv", ExportController, :failure_modes
     get "/export/traces.jsonl", ExportController, :traces
 
-    live_session :default, on_mount: TraceViewerWeb.Reviewer do
+    live_session :default, on_mount: [TraceViewerWeb.Sandbox, TraceViewerWeb.Reviewer] do
       live "/traces", TracesLive
       live "/queues", QueuesLive
       live "/queues/:id", QueueReviewLive

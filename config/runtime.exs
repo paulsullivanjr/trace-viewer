@@ -135,3 +135,17 @@ if config_env() == :prod do
   #
   # See https://swoosh.hexdocs.pm/Swoosh.html#module-installation for details.
 end
+
+# End-to-end browser tests: `E2E=1 PORT=4055 mix phx.server` uses its own database and
+# the fixtures in test/e2e_fixtures, never your dev database or ~/.claude.
+if config_env() == :dev and System.get_env("E2E") == "1" do
+  fixtures = Path.expand("../test/e2e_fixtures", __DIR__)
+
+  config :trace_viewer, TraceViewer.Repo, database: "trace_viewer_e2e"
+
+  config :trace_viewer, :sources,
+    claude_code: [enabled: true, root: Path.join(fixtures, "claude_code")],
+    eval_runs: [enabled: true, root: Path.join(fixtures, "eval_runs")]
+
+  config :trace_viewer, :categoriser_backend, TraceViewer.Categoriser.Manual
+end

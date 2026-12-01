@@ -52,3 +52,18 @@ config :trace_viewer, :categoriser_backend, TraceViewer.Categoriser.ClaudeCli
 config :trace_viewer, :sources,
   claude_code: [enabled: true, root: nil],
   eval_runs: [enabled: true, root: nil]
+
+# Browser tests share the test's sandboxed transaction (see TraceViewerWeb.Sandbox).
+config :trace_viewer, :sql_sandbox, true
+
+# Browser tests (`mix test.e2e`): their own database, a running server, a fixed reviewer.
+if System.get_env("E2E") == "1" do
+  config :trace_viewer, TraceViewer.Repo, database: "trace_viewer_e2e"
+  config :trace_viewer, TraceViewerWeb.Endpoint, server: true
+  config :trace_viewer, :default_reviewer, "e2e"
+  config :trace_viewer, :categoriser_backend, TraceViewer.Categoriser.Manual
+
+  config :phoenix_test,
+    otp_app: :trace_viewer,
+    playwright: [screenshot_dir: "test/e2e_screenshots", ecto_sandbox_stop_owner_delay: 100]
+end

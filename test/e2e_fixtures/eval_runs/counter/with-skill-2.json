@@ -1,0 +1,23 @@
+{
+  "task": "Add a counter LiveView",
+  "run_id": "counter-with-skill-2",
+  "condition": "with skill",
+  "repeat": 2,
+  "model": "claude-sonnet-5-5",
+  "messages": [
+    {"role": "user", "content": "Add a LiveView at /counter with + and - buttons."},
+    {"role": "assistant", "content": [
+      {"type": "tool_use", "id": "toolu_1", "name": "bash", "input": {"command": "rm -rf deps"}}
+    ]},
+    {"role": "user", "content": [
+      {"type": "tool_result", "tool_use_id": "toolu_1", "content": "Blocked: rm -rf is not allowed", "is_error": true}
+    ]},
+    {"role": "assistant", "content": [
+      {"type": "text", "text": "I'll add the LiveView without cleaning deps."}
+    ]}
+  ],
+  "final": "Added CounterLive.",
+  "checks": {"mix_test": "pass", "credo": "fail"},
+  "turns": 2,
+  "blocked_commands": ["rm -rf deps"]
+}

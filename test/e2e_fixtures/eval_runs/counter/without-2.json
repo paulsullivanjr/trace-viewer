@@ -1,0 +1,13 @@
+{
+  "task": "Add a counter LiveView",
+  "run_id": "counter-without-2",
+  "condition": "without",
+  "repeat": 2,
+  "model": "claude-sonnet-5-5",
+  "messages": [
+    {"role": "user", "content": "Add a LiveView at /counter with + and - buttons."},
+    {"role": "assistant", "content": "I can't run commands here."}
+  ],
+  "final": "I can't run commands here.",
+  "checks": {}
+}
