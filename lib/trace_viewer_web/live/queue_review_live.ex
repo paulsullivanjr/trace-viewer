@@ -153,8 +153,16 @@ defmodule TraceViewerWeb.QueueReviewLive do
   # From a card's pin, the panel's unpin, or `x` on the selected card (id nil if none).
   def handle_event("pin", %{"id" => id}, socket) do
     case Integer.parse(to_string(id)) do
-      {id, ""} -> {:noreply, pin(socket, id)}
-      _ -> {:noreply, put_flash(socket, :error, "Select a card first (click it), then press x.")}
+      {id, ""} ->
+        {:noreply, pin(socket, id)}
+
+      _ ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Select a card first (click it, or press [ ] or e), then press x."
+         )}
     end
   end
 
@@ -419,6 +427,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
               <span><kbd class="kbd kbd-xs">e / E</kbd> errors</span>
               <span><kbd class="kbd kbd-xs">o</kbd> expand all</span>
               <span><kbd class="kbd kbd-xs">u</kbd> next unannotated</span>
+              <span><kbd class="kbd kbd-xs">[ / ]</kbd> select card</span>
               <span><kbd class="kbd kbd-xs">x</kbd> pin selected card</span>
               <button
                 type="button"
@@ -533,6 +542,8 @@ defmodule TraceViewerWeb.QueueReviewLive do
               document.getElementById("annotation_ideal_output")?.focus()
             } else if (e.key === "e" || e.key === "E") {
               this.jumpToError(e.key === "e" ? 1 : -1)
+            } else if (e.key === "]" || e.key === "[") {
+              this.step(e.key === "]" ? 1 : -1)
             } else if (e.key === "c") {
               document.getElementById("toggle-system")?.click()
             } else if (e.key === "o") {
@@ -551,16 +562,28 @@ defmodule TraceViewerWeb.QueueReviewLive do
           // Clicking a card selects it for x (sticky through server updates).
           this.el.addEventListener("click", (e) => {
             const card = e.target.closest("#events [data-event-id]")
-            if (!card) return
-            if (this.selected && this.selected !== card) this.js().removeAttribute(this.selected, "data-selected")
-            this.selected = card
-            this.js().setAttribute(card, "data-selected", "")
+            if (card) this.select(card)
           })
         },
         destroyed() {
           window.removeEventListener("keydown", this.onKey)
         },
-        // Scrolls to the next / previous error card, opening any closed block around it.
+        // Marks one card as selected, for x.
+        select(card) {
+          if (this.selected && this.selected !== card) this.js().removeAttribute(this.selected, "data-selected")
+          this.selected = card
+          this.js().setAttribute(card, "data-selected", "")
+        },
+        // Selects the next / previous visible card (hidden system cards and closed blocks skipped).
+        step(dir) {
+          const cards = [...document.querySelectorAll("#events [data-event-id]")].filter((c) => c.offsetParent !== null)
+          if (cards.length === 0) return
+          const i = cards.indexOf(this.selected)
+          const next = i < 0 ? (dir > 0 ? 0 : cards.length - 1) : Math.max(0, Math.min(cards.length - 1, i + dir))
+          this.select(cards[next])
+          cards[next].scrollIntoView({ block: "nearest" })
+        },
+        // Scrolls to the next / previous error card and selects it, opening any closed block around it.
         jumpToError(step) {
           const cards = [...document.querySelectorAll("#events [data-error]")]
           if (cards.length === 0) return
@@ -569,6 +592,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
           for (let d = card.parentElement.closest("details"); d; d = d.parentElement.closest("details")) {
             d.open = true
           }
+          this.select(card)
           card.scrollIntoView({ block: "center", behavior: "smooth" })
           card.classList.add("ring-2", "ring-error")
           setTimeout(() => card.classList.remove("ring-2", "ring-error"), 1200)
@@ -1036,6 +1060,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
     {"esc", "Leave the text field"},
     {"j / k", "Next / previous trace"},
     {"u", "Next unannotated trace"},
+    {"[ / ]", "Select previous / next card"},
     {"x", "Pin the selected card as first problem"},
     {"e / E", "Next / previous error card"},
     {"c", "Show or hide system cards"},

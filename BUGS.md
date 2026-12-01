@@ -78,6 +78,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 5. Pinning the first problem needs the mouse
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** major (spec: "a whole queue can be reviewed without the mouse")
 - **Steps:** Review screen. Try to select a card by keyboard, then press `x`.
 - **Expected:** Some key selects a card (or `e`/`E` selects the error it jumps to), then `x` pins it.
