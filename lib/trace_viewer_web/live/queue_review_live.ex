@@ -3,6 +3,9 @@ defmodule TraceViewerWeb.QueueReviewLive do
   Queue review: the queue's traces on the left, the open trace as a stack of
   collapsible cards in the middle, your annotation on the right.
 
+  Also serves `/traces/:trace_id`: one trace opened from the Traces page, with no queue
+  (no list on the left; `j`/`k`/`u` do nothing).
+
   Expanding, collapsing and showing system cards happen in the browser (`<details>`
   and `JS` commands), so they never reset other cards. The annotation autosaves on
   every change. Hotkeys live in the `.ReviewHotkeys` hook: keys that change data
@@ -21,12 +24,13 @@ defmodule TraceViewerWeb.QueueReviewLive do
   @batch 150
 
   @impl true
-  def mount(%{"id" => id}, _session, socket) do
-    queue = Reviews.get_queue!(id)
+  def mount(params, _session, socket) do
+    queue = if params["id"], do: Reviews.get_queue!(params["id"])
+    title = if queue, do: queue.name, else: Traces.get_trace!(params["trace_id"]).title
 
     {:ok,
      socket
-     |> assign(page_title: queue.name, queue: queue, failure_modes: Reviews.list_failure_modes())
+     |> assign(page_title: title, queue: queue, failure_modes: Reviews.list_failure_modes())
      |> assign(new_mode_form: to_form(%{"name" => ""}))
      |> stream_configure(:nodes, dom_id: &"event-#{&1.event.id}")
      |> stream(:nodes, [])}
@@ -35,7 +39,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
   @impl true
   def handle_params(params, _uri, socket) do
     %{queue: queue, reviewer: reviewer} = socket.assigns
-    traces = Reviews.list_queue_traces(queue, reviewer)
+    traces = listed_traces(queue, params, reviewer)
     current = Enum.find(traces, &(to_string(&1.id) == params["trace"])) || List.first(traces)
 
     {:noreply,
@@ -44,6 +48,14 @@ defmodule TraceViewerWeb.QueueReviewLive do
      |> assign_listed()
      |> open_trace(current)}
   end
+
+  defp listed_traces(nil, %{"trace_id" => id}, reviewer) do
+    trace = Traces.get_trace!(id)
+    annotation = Reviews.get_annotation(trace.id, reviewer)
+    [%{trace | verdict: annotation && annotation.verdict}]
+  end
+
+  defp listed_traces(queue, _params, reviewer), do: Reviews.list_queue_traces(queue, reviewer)
 
   # The left list. With "Unannotated only", the open trace stays even once rated.
   defp assign_listed(%{assigns: %{traces: traces, current: current}} = socket) do
@@ -153,6 +165,9 @@ defmodule TraceViewerWeb.QueueReviewLive do
     whose = socket.assigns.annotation && socket.assigns.annotation.whose
     save(socket, %{whose: Reviews.next_whose(socket.assigns.source_kind, whose)})
   end
+
+  # A trace opened on its own has no neighbours.
+  defp key(%{assigns: %{queue: nil}} = socket, move) when move in ~w(j k u), do: socket
 
   defp key(socket, "j"),
     do: go(socket, Reviews.neighbour(socket.assigns.listed, socket.assigns.current.id, :next))
@@ -278,15 +293,24 @@ defmodule TraceViewerWeb.QueueReviewLive do
     <Layouts.app
       flash={@flash}
       reviewer={@reviewer}
-      return_to={~p"/queues/#{@queue}?#{%{trace: @current && @current.id}}"}
-      active={:queues}
+      return_to={return_to(@queue, @current)}
+      active={if(@queue, do: :queues, else: :traces)}
     >
       <div
         id="queue-review"
         phx-hook=".ReviewHotkeys"
-        class="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)_18rem]"
+        class={[
+          "grid gap-6",
+          if(@queue,
+            do: "lg:grid-cols-[16rem_minmax(0,1fr)_18rem]",
+            else: "lg:grid-cols-[minmax(0,1fr)_18rem]"
+          )
+        ]}
       >
-        <aside class="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto">
+        <aside
+          :if={@queue}
+          class="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto"
+        >
           <div class="mb-3 flex items-center gap-2 px-1">
             <.link navigate={~p"/queues"} class="text-base-content/50 hover:text-base-content">
               <.icon name="hero-arrow-left" class="size-4" />
@@ -743,6 +767,9 @@ defmodule TraceViewerWeb.QueueReviewLive do
   defp kind_color(_), do: "text-base-content/50"
 
   ## Right column
+
+  defp return_to(nil, current), do: ~p"/traces/#{current}"
+  defp return_to(queue, current), do: ~p"/queues/#{queue}?#{%{trace: current && current.id}}"
 
   defp review_link(assigns, direction) do
     case Reviews.neighbour(assigns.listed, assigns.current.id, direction) do

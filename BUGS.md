@@ -39,6 +39,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 2. Traces page: a trace can't be opened (`enter` does nothing, cards have no link)
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** major (spec'd flow missing)
 - **Steps:** `/traces?source=1`, press `j` to highlight a card, press `enter`. Or click a card.
 - **Expected:** spec hotkeys: `enter` = open (traces list). The mockup shows a `>` per card.

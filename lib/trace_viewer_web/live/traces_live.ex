@@ -4,7 +4,7 @@ defmodule TraceViewerWeb.TracesLive do
   in the URL. The list is a stream; the next page loads at the bottom of the scroll.
 
   Select traces (checkboxes, "Select all" = every match) and add them to a queue.
-  Hotkeys: j/k move, space select, q add to queue, / search, esc leave search / close.
+  Hotkeys: j/k move, space select, enter open, q add to queue, / search, esc leave search / close.
 
   "Import new sessions" re-imports the chosen source in the background
   (`TraceViewer.Imports`) and reloads the list when it finishes.
@@ -383,7 +383,8 @@ defmodule TraceViewerWeb.TracesLive do
               <span class="ml-auto hidden text-xs text-base-content/50 md:inline">
                 <kbd>j</kbd>/<kbd>k</kbd>
                 move · <kbd>space</kbd>
-                select · <kbd>q</kbd>
+                select · <kbd>enter</kbd>
+                open · <kbd>q</kbd>
                 add to queue · <kbd>/</kbd>
                 search
               </span>
@@ -417,9 +418,14 @@ defmodule TraceViewerWeb.TracesLive do
                   class="size-4 shrink-0 cursor-pointer accent-primary"
                 />
                 <div class="min-w-0 flex-1">
-                  <p class="truncate font-medium" title={trace.title}>
+                  <.link
+                    navigate={~p"/traces/#{trace.id}"}
+                    data-open
+                    class="block truncate font-medium hover:underline"
+                    title={trace.title}
+                  >
                     {trace.title || "(untitled)"}
-                  </p>
+                  </.link>
                   <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-base-content/60">
                     <span :for={part <- card_details(trace)}>{part}</span>
                     <span
@@ -658,7 +664,7 @@ defmodule TraceViewerWeb.TracesLive do
     </Layouts.app>
 
     <script :type={Phoenix.LiveView.ColocatedHook} name=".TraceHotkeys">
-      // j/k move a highlight, space selects it, q opens Add to queue, / focuses search,
+      // j/k move a highlight, space selects it, enter opens it, q opens Add to queue, / focuses search,
       // esc leaves the search box and closes the panel. Ignored while typing (except esc).
       export default {
         mounted() {
@@ -683,6 +689,8 @@ defmodule TraceViewerWeb.TracesLive do
               cards[next].scrollIntoView({ block: "nearest" })
             } else if (e.key === " " && current >= 0) {
               cards[current].querySelector("input[type=checkbox]").click()
+            } else if (e.key === "Enter" && current >= 0) {
+              cards[current].querySelector("a[data-open]").click()
             } else if (e.key === "q") {
               this.pushEvent("open_queue_panel", {})
             } else if (e.key === "/") {
