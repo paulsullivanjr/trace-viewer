@@ -457,4 +457,23 @@ defmodule TraceViewerWeb.QueueReviewLiveTest do
     {:ok, view, _html} = live(conn, ~p"/queues")
     assert has_element?(view, "#queues-#{q.id} a[href='/queues/#{q.id}']")
   end
+
+  test "a second tab on the same trace sees the first tab's changes", %{
+    conn: conn,
+    source: s,
+    queue: q
+  } do
+    a = session(s, "Add flags table", [e(0, :user, content: "add a flags table")])
+    add(q, [a])
+
+    {:ok, tab_a, _} = live(conn, ~p"/queues/#{q.id}?trace=#{a.id}")
+    {:ok, tab_b, _} = live(conn, ~p"/queues/#{q.id}?trace=#{a.id}")
+
+    key(tab_a, "b")
+    tab_a |> form("#annotation-form", annotation: %{note: "from tab A"}) |> render_change()
+
+    assert has_element?(tab_b, "#verdict-bad[aria-pressed=true]")
+    assert has_element?(tab_b, "#annotation_note", "from tab A")
+    assert has_element?(tab_b, "#queue-trace-#{a.id} [data-status='bad']")
+  end
 end

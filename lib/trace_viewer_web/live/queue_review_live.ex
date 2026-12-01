@@ -89,6 +89,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
     annotation = Reviews.get_annotation(trace.id, socket.assigns.reviewer)
 
     socket
+    |> watch(trace.id)
     |> assign(
       card: if(importer, do: importer.metadata_card(trace), else: []),
       system_count: Enum.count(events, &(&1.kind == :system)),
@@ -249,8 +250,47 @@ defmodule TraceViewerWeb.QueueReviewLive do
 
   defp no_name(socket), do: put_flash(socket, :error, "Set your name first (top right).")
 
-  # Reloads the annotation and updates the open trace's status mark in the list.
+  # Other tabs open on the same trace (same reviewer) reload the annotation after a save,
+  # so a stale tab can't silently overwrite newer work.
+  defp watch(socket, trace_id) do
+    %{reviewer: reviewer} = socket.assigns
+
+    if connected?(socket) do
+      if old = socket.assigns[:watching],
+        do: Phoenix.PubSub.unsubscribe(TraceViewer.PubSub, topic(old, reviewer))
+
+      Phoenix.PubSub.subscribe(TraceViewer.PubSub, topic(trace_id, reviewer))
+    end
+
+    assign(socket, watching: trace_id)
+  end
+
+  defp topic(trace_id, reviewer), do: "annotation:#{trace_id}:#{reviewer}"
+
+  @impl true
+  def handle_info({:annotation_changed, id}, %{assigns: %{current: %{id: id}}} = socket) do
+    old_pin = socket.assigns.pinned_id
+    socket = refresh(socket)
+    {:noreply, restream(socket, [old_pin, socket.assigns.pinned_id])}
+  end
+
+  def handle_info({:annotation_changed, _other}, socket), do: {:noreply, socket}
+
   defp saved(socket) do
+    %{current: current, reviewer: reviewer} = socket.assigns
+
+    Phoenix.PubSub.broadcast_from(
+      TraceViewer.PubSub,
+      self(),
+      topic(current.id, reviewer),
+      {:annotation_changed, current.id}
+    )
+
+    socket |> refresh() |> assign(saved?: true)
+  end
+
+  # Reloads the annotation and updates the open trace's status mark in the list.
+  defp refresh(socket) do
     %{current: current, reviewer: reviewer, traces: traces} = socket.assigns
     annotation = Reviews.get_annotation(current.id, reviewer)
 
@@ -261,7 +301,7 @@ defmodule TraceViewerWeb.QueueReviewLive do
       )
 
     socket
-    |> assign(traces: traces, saved?: true)
+    |> assign(traces: traces)
     |> assign_listed()
     |> assign_annotation(annotation)
   end

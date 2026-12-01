@@ -64,6 +64,8 @@ Severity: **blocker** = can't use the flow · **major** = data loss or a spec'd 
 
 ### 4. Two tabs on the same trace silently overwrite each other
 
+**Status: fixed** (phase 2, with a test).
+
 - **Severity:** major (silent data loss)
 - **Steps:** Open `/queues/2?trace=26` in tabs A and B. In A press `b` and write
   "Note from tab A", `esc`. In B (still showing the old state) write "Note from tab B", `esc`.
